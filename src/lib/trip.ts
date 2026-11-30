@@ -1,0 +1,94 @@
+import type { Day, Expense, Trip } from '../types.ts'
+
+/** Lógica pura de viajes: fechas, días, totales. La usan cliente y servidor. */
+
+export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)
+
+const parse = (d: string) => new Date(`${d}T12:00:00`)
+/** Fecha local AAAA-MM-DD (no UTC: en Colombia de noche UTC ya es mañana). */
+export const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
+export function datesBetween(start: string, end: string): string[] {
+  const out: string[] = []
+  const a = parse(start)
+  const b = parse(end)
+  if (isNaN(+a) || isNaN(+b) || b < a) return [start]
+  for (let d = a; d <= b && out.length < 120; d = new Date(+d + 86_400_000)) out.push(iso(d))
+  return out
+}
+
+/** Ajusta los días a las fechas: conserva los que siguen dentro, crea los que faltan y
+ *  pasa a "ideas" las paradas de días que quedaron fuera. */
+export function syncDays(trip: Pick<Trip, 'start' | 'end' | 'days' | 'ideas'>): { days: Day[]; ideas: Trip['ideas'] } {
+  const want = datesBetween(trip.start, trip.end)
+  const byDate = new Map(trip.days.map((d) => [d.date, d]))
+  const days = want.map((date) => byDate.get(date) ?? { date, stops: [] })
+  const lost = trip.days.filter((d) => !want.includes(d.date)).flatMap((d) => d.stops)
+  return { days, ideas: [...trip.ideas, ...lost] }
+}
+
+const DOW = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb']
+const MON = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+
+export function fmtDay(date: string): string {
+  const d = parse(date)
+  return `${DOW[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]}`
+}
+
+export function fmtRange(start: string, end: string): string {
+  const a = parse(start)
+  const b = parse(end)
+  const y = b.getFullYear()
+  if (a.getMonth() === b.getMonth() && a.getFullYear() === y) return `${a.getDate()}–${b.getDate()} ${MON[b.getMonth()]} ${y}`
+  return `${a.getDate()} ${MON[a.getMonth()]} – ${b.getDate()} ${MON[b.getMonth()]} ${y}`
+}
+
+/** Días que faltan para el viaje (negativo = ya empezó). */
+export function daysUntil(start: string, today = new Date()): number {
+  return Math.round((+parse(start) - +parse(iso(today))) / 86_400_000)
+}
+
+export function tripStatus(t: Pick<Trip, 'start' | 'end'>, today = new Date()): 'proximo' | 'en-curso' | 'pasado' {
+  const now = iso(today)
+  if (now < t.start) return 'proximo'
+  if (now > t.end) return 'pasado'
+  return 'en-curso'
+}
+
+export function fmtMoney(n: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat('es-CO', { style: 'currency', currency, maximumFractionDigits: ['COP', 'CLP'].includes(currency) ? 0 : 2 }).format(n)
+  } catch {
+    return `${n.toLocaleString('es-CO')} ${currency}`
+  }
+}
+
+/** Totales por moneda (sin convertir: cada moneda por su lado). */
+export function totalsByCurrency(ex: Expense[]): Record<string, { paid: number; planned: number }> {
+  const out: Record<string, { paid: number; planned: number }> = {}
+  for (const e of ex) {
+    const t = (out[e.currency] ??= { paid: 0, planned: 0 })
+    if (e.planned) t.planned += e.amount
+    else t.paid += e.amount
+  }
+  return out
+}
+
+export function totalsByCat(ex: Expense[], currency: string): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const e of ex) if (e.currency === currency) out[e.cat] = (out[e.cat] ?? 0) + e.amount
+  return out
+}
+
+/**
+ * Cuentas claras entre quienes viajan: lo pagado (no estimado) en una moneda
+ * se reparte por partes iguales; devuelve cuánto le toca a cada uno recibir (+) o poner (−).
+ */
+export function balances(ex: Expense[], currency: string, members: string[]): Record<string, number> {
+  const paid = ex.filter((e) => !e.planned && e.currency === currency && e.paidBy)
+  const total = paid.reduce((s, e) => s + e.amount, 0)
+  const share = members.length ? total / members.length : 0
+  const out: Record<string, number> = Object.fromEntries(members.map((m) => [m, -share]))
+  for (const e of paid) out[e.paidBy!] = (out[e.paidBy!] ?? -share) + e.amount
+  return out
+}

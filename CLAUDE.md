@@ -1,0 +1,26 @@
+# viajes-app ("Rumbo")
+
+Planificador de viajes compartidos tipo Wanderlog (idea propia, sin copiar su marca ni diseño), mobile-first, todo en español. Empezado 2026-11-29.
+
+## Stack
+Igual que `../gym-app` y `../alabanza-app`: React 19 + TS + Vite + Tailwind v4 + vite-plugin-pwa; backend Netlify Functions + Netlify Blobs. Mapa con Leaflet + teselas de OpenStreetMap.
+
+- `netlify/lib/auth.mts` — cuentas básicas (scrypt + token HMAC 90 días). Env: `AUTH_SECRET`, `INVITE_CODE` (para registrarse). Stores `users`, `trips`.
+- `netlify/functions/auth.mts` — `/api/register`, `/api/login`.
+- `netlify/functions/me.mts` — `/api/me` GET/PUT: nombre y **lugar de origen** (`home`), desde donde se miden las distancias (al destino y al primer lugar del día 1).
+- `netlify/functions/trips.mts` — viajes compartidos, un blob por viaje. Dueño + `members`; todos los miembros editan todo. Invitación: `/unirse/:id?c=<shareCode>` (portada visible sin sesión; el dueño puede cambiar el código) o agregar por usuario. `PUT` con `baseUpdatedAt` → 409 con la versión actual.
+- `netlify/functions/places.mts` — `/api/places?q=` buscar y `?suggest=1&lat&lon&city` sugerencias turísticas. Con `GOOGLE_PLACES_API_KEY` usa Google Places (New) Text Search (fotos pedidas en el servidor con `skipHttpRedirect` para no exponer la clave). Sin clave: Nominatim (OSM) para buscar y Wikipedia geosearch (es+en, ordenado por visitas de 30 días, filtro `BORING` de barrios/calles/departamentos) para sugerir.
+- `src/lib/store.ts` — cada cambio es una función `updateTrip(id, t => …)`: se aplica al instante, se guarda a los 0,5 s y ante 409 se vuelve a aplicar sobre la versión del servidor (no se pisan cambios de otros). Caché en localStorage (`rumbo:cache`). Al abrir un viaje y al volver a la app se recarga (`reloadTrip`).
+- `src/lib/clean.ts` — valida todo lo que llega al servidor (lo usan las funciones; imports con `.ts` para que Node lo corra en tests).
+- `src/lib/trip.ts` (fechas locales, `syncDays`: al cambiar fechas, paradas de días que salen pasan a Ideas; totales y "cuentas claras"), `src/lib/geo.ts` (haversine, estimado de tiempo a pie/carro/avión, enlaces a Google Maps y ruta del día).
+- `src/lib/seed.ts` — borrador de los 4 viajes de prueba del usuario (Manizales, Cali, CDMX, St. Louis) con fechas tentativas y coordenadas aproximadas; botón "Cargar los 4 viajes de prueba" en Inicio cuando no hay viajes.
+- Pantalla del viaje `/viaje/:id/:tab`: itinerario, mapa, explorar, gastos, reservas, lista, grupo.
+
+## Local
+`netlify dev --offline` (launch config `viajes-app`, Vite en :5177, funciones en :8890). Offline pierde los Blobs al reiniciar: recrear cuentas de prueba (`TEST_USER*` en `.env`).
+`npm test` corre `src/lib/*.test.ts`.
+
+## Pendiente / ideas
+- Deploy (GitHub + Netlify como gym-app) — no hecho todavía.
+- Clave de Google Places (la pone el usuario en Netlify; tiene costo por uso en Google Cloud).
+- Distancias son en línea recta con estimado; rutas reales = botón a Google Maps.

@@ -1,0 +1,267 @@
+import { useState } from 'react'
+import type { Place, Stop, Trip } from '../../types'
+import { updateTrip, useStore } from '../../lib/store'
+import { fmtDay, uid } from '../../lib/trip'
+import { fmtKm, km, mapsPlaceUrl, mapsRouteUrl, travelHint } from '../../lib/geo'
+import PlaceSearch from '../../components/PlaceSearch'
+import { DAY_COLORS } from '../../components/TripMap'
+import { Button, Empty, Field, inputClass, Sheet } from '../../components/ui'
+
+/** Dónde está una parada: índice del día (-1 = ideas) e índice en la lista. */
+type Loc = { day: number; i: number }
+
+const listOf = (t: Trip, day: number) => (day < 0 ? t.ideas : t.days[day].stops)
+
+export function moveStop(t: Trip, from: Loc, toDay: number, toIndex?: number): Trip {
+  const src = listOf(t, from.day)
+  const [s] = src.splice(from.i, 1)
+  const dst = listOf(t, toDay)
+  dst.splice(toIndex ?? dst.length, 0, s)
+  return t
+}
+
+export function addStop(tripId: string, day: number, place: Place) {
+  updateTrip(tripId, (t) => (listOf(t, day).push({ id: uid(), place }), t))
+}
+
+function sortByTime(stops: Stop[]) {
+  return [...stops].sort((a, b) => (a.time ?? '99').localeCompare(b.time ?? '99'))
+}
+
+function StopEditor({ trip, loc, onClose }: { trip: Trip; loc: Loc; onClose: () => void }) {
+  const s = listOf(trip, loc.day)[loc.i]
+  const [time, setTime] = useState(s?.time ?? '')
+  const [notes, setNotes] = useState(s?.notes ?? '')
+  const [day, setDay] = useState(loc.day)
+  if (!s) return null
+  const save = () => {
+    updateTrip(trip.id, (t) => {
+      const st = listOf(t, loc.day)[loc.i]
+      st.time = time || undefined
+      st.notes = notes || undefined
+      if (day !== loc.day) moveStop(t, loc, day)
+      if (day >= 0) t.days[day].stops = sortByTime(t.days[day].stops)
+      return t
+    })
+    onClose()
+  }
+  const remove = () => {
+    updateTrip(trip.id, (t) => (listOf(t, loc.day).splice(loc.i, 1), t))
+    onClose()
+  }
+  return (
+    <Sheet title={s.place.name} onClose={onClose}>
+      <div className="space-y-4">
+        {s.place.summary && <p className="text-sm text-slate-600">{s.place.summary}</p>}
+        <div className="flex flex-wrap gap-2 text-sm">
+          <a className="rounded-lg bg-accent-soft px-3 py-1.5 font-medium text-accent" href={s.place.url ?? mapsPlaceUrl(s.place)} target="_blank" rel="noreferrer">
+            {s.place.source === 'wiki' ? 'Wikipedia ↗' : 'Ver en Google Maps ↗'}
+          </a>
+          {s.place.source === 'wiki' && (
+            <a className="rounded-lg bg-accent-soft px-3 py-1.5 font-medium text-accent" href={mapsPlaceUrl(s.place)} target="_blank" rel="noreferrer">
+              Google Maps ↗
+            </a>
+          )}
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Hora">
+            <input type="time" className={inputClass} value={time} onChange={(e) => setTime(e.target.value)} />
+          </Field>
+          <Field label="Día">
+            <select className={inputClass} value={day} onChange={(e) => setDay(Number(e.target.value))}>
+              <option value={-1}>💡 Ideas (sin día)</option>
+              {trip.days.map((d, i) => (
+                <option key={d.date} value={i}>
+                  Día {i + 1} · {fmtDay(d.date)}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+        <Field label="Notas">
+          <textarea className={`${inputClass} min-h-20`} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Horario, precio, qué pedir…" />
+        </Field>
+        <div className="flex gap-2">
+          <Button variant="danger" onClick={remove}>
+            Quitar
+          </Button>
+          <Button className="flex-1" onClick={save}>
+            Guardar
+          </Button>
+        </div>
+      </div>
+    </Sheet>
+  )
+}
+
+export function AddPlaceSheet({ trip, day, onClose }: { trip: Trip; day: number; onClose: () => void }) {
+  const near = trip.destination
+  return (
+    <Sheet title={day < 0 ? 'Agregar a ideas' : `Agregar al día ${day + 1} · ${fmtDay(trip.days[day].date)}`} onClose={onClose}>
+      {day >= 0 && trip.ideas.length > 0 && (
+        <div className="mb-4">
+          <div className="mb-2 text-sm font-medium text-slate-700">De tus ideas</div>
+          <div className="flex flex-wrap gap-1.5">
+            {trip.ideas.map((s, i) => (
+              <button
+                key={s.id}
+                className="rounded-full bg-panel px-3 py-1.5 text-sm active:bg-accent-soft"
+                onClick={() => {
+                  updateTrip(trip.id, (t) => moveStop(t, { day: -1, i }, day))
+                  onClose()
+                }}
+              >
+                + {s.place.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <PlaceSearch
+        near={near}
+        autoFocus
+        onPick={(p) => {
+          addStop(trip.id, day, p)
+          onClose()
+        }}
+      />
+    </Sheet>
+  )
+}
+
+function StopRow({ s, n, color, prev, onOpen, onUp, onDown }: { s: Stop; n: number; color: string; prev?: { name: string; lat: number; lon: number; home?: boolean }; onOpen: () => void; onUp?: () => void; onDown?: () => void }) {
+  const d = prev ? km(prev, s.place) : null
+  return (
+    <>
+      {d !== null && (
+        <div className="ml-[13px] border-l-2 border-dashed py-1 pl-5 text-xs text-slate-500" style={{ borderColor: `${color}55` }}>
+          {prev!.home ? `🏠 desde tu origen · ` : ''}
+          {fmtKm(d)} · {travelHint(d)}
+        </div>
+      )}
+      <div className="flex items-start gap-3">
+        <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" style={{ background: color }}>
+          {n}
+        </div>
+        <button onClick={onOpen} className="min-w-0 flex-1 text-left active:opacity-70">
+          <div className="font-medium leading-snug">
+            {s.time && <span className="mr-1.5 text-accent">{s.time}</span>}
+            {s.place.name}
+          </div>
+          {s.place.kind && <div className="text-xs text-slate-500 first-letter:uppercase">{s.place.kind}</div>}
+          {s.notes && <div className="mt-0.5 text-sm text-slate-600">📝 {s.notes}</div>}
+        </button>
+        <div className="flex flex-col text-slate-400">
+          <button disabled={!onUp} onClick={onUp} className="px-1.5 leading-none disabled:opacity-20" aria-label="Subir">
+            ▲
+          </button>
+          <button disabled={!onDown} onClick={onDown} className="px-1.5 leading-none disabled:opacity-20" aria-label="Bajar">
+            ▼
+          </button>
+        </div>
+      </div>
+    </>
+  )
+}
+
+export default function Itinerary({ trip }: { trip: Trip }) {
+  const home = useStore((s) => s.profile?.home)
+  const [editing, setEditing] = useState<Loc | null>(null)
+  const [adding, setAdding] = useState<number | null>(null)
+  const [renaming, setRenaming] = useState<number | null>(null)
+  const swap = (day: number, i: number, j: number) =>
+    updateTrip(trip.id, (t) => {
+      const l = listOf(t, day)
+      ;[l[i], l[j]] = [l[j], l[i]]
+      return t
+    })
+
+  return (
+    <div className="space-y-4">
+      {trip.notes && <p className="rounded-2xl bg-panel px-4 py-3 text-sm text-slate-600">📝 {trip.notes}</p>}
+      {trip.days.map((d, di) => {
+        const color = DAY_COLORS[di % DAY_COLORS.length]
+        const route = mapsRouteUrl(d.stops.map((s) => s.place))
+        return (
+          <section key={d.date} className="rounded-2xl bg-panel p-4">
+            <div className="mb-3 flex items-baseline gap-2">
+              <span className="rounded-md px-1.5 py-0.5 text-xs font-bold text-white" style={{ background: color }}>
+                Día {di + 1}
+              </span>
+              <span className="text-sm font-semibold first-letter:uppercase">{fmtDay(d.date)}</span>
+              {renaming === di ? (
+                <input
+                  autoFocus
+                  defaultValue={d.title}
+                  className="min-w-0 flex-1 border-b border-accent bg-transparent text-sm outline-none"
+                  onBlur={(e) => {
+                    const v = e.target.value.trim()
+                    updateTrip(trip.id, (t) => ((t.days[di].title = v || undefined), t))
+                    setRenaming(null)
+                  }}
+                  onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+                />
+              ) : (
+                <button className="min-w-0 flex-1 truncate text-left text-sm text-slate-500" onClick={() => setRenaming(di)}>
+                  {d.title ?? '+ título'}
+                </button>
+              )}
+            </div>
+            {d.stops.length === 0 && <p className="mb-2 text-sm text-slate-400">Día libre. Agrega lugares o arrástralos desde Ideas.</p>}
+            {d.stops.map((s, i) => (
+              <StopRow
+                key={s.id}
+                s={s}
+                n={i + 1}
+                color={color}
+                prev={i > 0 ? d.stops[i - 1].place : di === 0 && home ? { ...home, home: true } : undefined}
+                onOpen={() => setEditing({ day: di, i })}
+                onUp={i > 0 ? () => swap(di, i, i - 1) : undefined}
+                onDown={i < d.stops.length - 1 ? () => swap(di, i, i + 1) : undefined}
+              />
+            ))}
+            <div className="mt-3 flex gap-2">
+              <Button size="sm" variant="soft" onClick={() => setAdding(di)}>
+                + Lugar
+              </Button>
+              {route && (
+                <a href={route} target="_blank" rel="noreferrer" className="rounded-lg bg-panel px-2.5 py-1.5 text-xs font-semibold text-slate-700">
+                  🧭 Ruta del día en Google Maps
+                </a>
+              )}
+            </div>
+          </section>
+        )
+      })}
+
+      <section className="rounded-2xl border border-dashed border-line p-4">
+        <div className="mb-2 flex items-center">
+          <h2 className="flex-1 font-semibold">💡 Ideas sin día ({trip.ideas.length})</h2>
+          <Button size="sm" variant="soft" onClick={() => setAdding(-1)}>
+            + Idea
+          </Button>
+        </div>
+        {trip.ideas.length === 0 ? (
+          <Empty icon="✨">Guarda aquí lo que quieras ver. En "Explorar" hay sugerencias del destino.</Empty>
+        ) : (
+          <ul className="divide-y divide-line">
+            {trip.ideas.map((s, i) => (
+              <li key={s.id}>
+                <button className="w-full py-2 text-left active:opacity-70" onClick={() => setEditing({ day: -1, i })}>
+                  <div className="font-medium">{s.place.name}</div>
+                  <div className="text-xs text-slate-500">
+                    {s.place.kind}
+                    {s.notes ? ` · ${s.notes}` : ''}
+                  </div>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {editing && <StopEditor trip={trip} loc={editing} onClose={() => setEditing(null)} />}
+      {adding !== null && <AddPlaceSheet trip={trip} day={adding} onClose={() => setAdding(null)} />}
+    </div>
+  )
+}

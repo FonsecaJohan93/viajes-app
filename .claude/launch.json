@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "viajes-app",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "netlify dev --offline"],
+      "port": 5177
+    }
+  ]
+}

@@ -1,0 +1,111 @@
+import { EXPENSE_CATS, RES_TYPES, type CheckItem, type Day, type Expense, type Place, type Reservation, type Stop, type TripDraft } from '../types.ts'
+
+/** Valida lo que llega del cliente antes de guardarlo (lo usan las funciones). */
+
+const str = (v: unknown, max = 200): string | undefined => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined)
+const num = (v: unknown): number | undefined => (typeof v === 'number' && isFinite(v) ? v : undefined)
+const date = (v: unknown): string | undefined => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 16) : undefined)
+const id = (v: unknown) => str(v, 40) ?? Math.random().toString(36).slice(2, 10)
+const arr = <T>(v: unknown, f: (x: unknown) => T | null, max = 300): T[] =>
+  Array.isArray(v) ? v.slice(0, max).map(f).filter((x): x is T => x !== null) : []
+const strip = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T
+
+export function cleanPlace(v: unknown): Place | null {
+  const p = v as Record<string, unknown> | null
+  const lat = num(p?.lat)
+  const lon = num(p?.lon)
+  const name = str(p?.name, 120)
+  if (!p || lat === undefined || lon === undefined || !name || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null
+  const src = p.source
+  return strip({
+    name,
+    lat,
+    lon,
+    address: str(p.address, 200),
+    kind: str(p.kind, 60),
+    rating: num(p.rating),
+    ratings: num(p.ratings),
+    summary: str(p.summary, 600),
+    photo: str(p.photo, 600),
+    url: str(p.url, 600),
+    source: (['google', 'osm', 'wiki', 'manual'] as const).find((s) => s === src),
+  })
+}
+
+function cleanStop(v: unknown): Stop | null {
+  const s = v as Record<string, unknown> | null
+  const place = cleanPlace(s?.place)
+  if (!s || !place) return null
+  return strip({ id: id(s.id), place, time: str(s.time, 5), notes: str(s.notes, 1000), done: s.done === true || undefined })
+}
+
+function cleanDay(v: unknown): Day | null {
+  const d = v as Record<string, unknown> | null
+  const dt = date(d?.date)
+  if (!d || !dt) return null
+  return strip({ date: dt.slice(0, 10), title: str(d.title, 80), stops: arr(d.stops, cleanStop, 60) })
+}
+
+function cleanExpense(v: unknown): Expense | null {
+  const e = v as Record<string, unknown> | null
+  const amount = num(e?.amount)
+  if (!e || amount === undefined) return null
+  const cat = EXPENSE_CATS.includes(e.cat as never) ? (e.cat as Expense['cat']) : 'otros'
+  return strip({
+    id: id(e.id),
+    desc: str(e.desc, 120) ?? 'Gasto',
+    amount,
+    currency: str(e.currency, 3)?.toUpperCase() ?? 'USD',
+    cat,
+    paidBy: str(e.paidBy, 20),
+    date: date(e.date)?.slice(0, 10),
+    planned: e.planned === true || undefined,
+  })
+}
+
+function cleanRes(v: unknown): Reservation | null {
+  const r = v as Record<string, unknown> | null
+  const title = str(r?.title, 120)
+  if (!r || !title) return null
+  return strip({
+    id: id(r.id),
+    type: RES_TYPES.includes(r.type as never) ? (r.type as Reservation['type']) : 'otro',
+    title,
+    start: date(r.start),
+    end: date(r.end),
+    code: str(r.code, 60),
+    notes: str(r.notes, 1000),
+    place: cleanPlace(r.place) ?? undefined,
+  })
+}
+
+function cleanCheck(v: unknown): CheckItem | null {
+  const c = v as Record<string, unknown> | null
+  const text = str(c?.text, 160)
+  if (!c || !text) return null
+  return strip({ id: id(c.id), text, done: c.done === true, group: str(c.group, 40) })
+}
+
+export function cleanTrip(v: unknown): TripDraft | null {
+  const t = v as Record<string, unknown> | null
+  const name = str(t?.name, 80)
+  const destination = cleanPlace(t?.destination)
+  const start = date(t?.start)?.slice(0, 10)
+  const end = date(t?.end)?.slice(0, 10)
+  if (!t || !name || !destination || !start || !end) return null
+  return strip({
+    name,
+    destination,
+    start,
+    end: end < start ? start : end,
+    currency: str(t.currency, 3)?.toUpperCase() ?? 'USD',
+    budget: num(t.budget),
+    cover: str(t.cover, 600),
+    notes: str(t.notes, 4000),
+    days: arr(t.days, cleanDay, 120),
+    ideas: arr(t.ideas, cleanStop, 200),
+    expenses: arr(t.expenses, cleanExpense, 1000),
+    reservations: arr(t.reservations, cleanRes, 200),
+    checklist: arr(t.checklist, cleanCheck, 300),
+  })
+}

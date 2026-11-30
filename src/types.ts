@@ -1,0 +1,128 @@
+/** Un punto en el mapa: lo que devuelve el buscador de lugares. */
+export interface Place {
+  name: string
+  lat: number
+  lon: number
+  address?: string
+  /** Tipo legible: "Museo", "Parque"… */
+  kind?: string
+  rating?: number
+  ratings?: number
+  summary?: string
+  photo?: string
+  /** Enlace para abrir el lugar (Google Maps o Wikipedia). */
+  url?: string
+  source?: 'google' | 'osm' | 'wiki' | 'manual'
+}
+
+export interface Stop {
+  id: string
+  place: Place
+  /** "09:30" */
+  time?: string
+  notes?: string
+  done?: boolean
+}
+
+export interface Day {
+  /** AAAA-MM-DD */
+  date: string
+  title?: string
+  stops: Stop[]
+}
+
+export const EXPENSE_CATS = ['transporte', 'alojamiento', 'comida', 'actividades', 'compras', 'otros'] as const
+export type ExpenseCat = (typeof EXPENSE_CATS)[number]
+export const CAT_LABEL: Record<ExpenseCat, string> = {
+  transporte: '✈️ Transporte',
+  alojamiento: '🏨 Alojamiento',
+  comida: '🍽️ Comida',
+  actividades: '🎟️ Actividades',
+  compras: '🛍️ Compras',
+  otros: '📦 Otros',
+}
+
+export interface Expense {
+  id: string
+  desc: string
+  amount: number
+  currency: string
+  cat: ExpenseCat
+  /** usuario que pagó */
+  paidBy?: string
+  date?: string
+  /** true = estimado (aún no se paga) */
+  planned?: boolean
+}
+
+export const RES_TYPES = ['vuelo', 'hotel', 'bus', 'auto', 'actividad', 'restaurante', 'otro'] as const
+export type ResType = (typeof RES_TYPES)[number]
+export const RES_ICON: Record<ResType, string> = {
+  vuelo: '✈️',
+  hotel: '🏨',
+  bus: '🚌',
+  auto: '🚗',
+  actividad: '🎟️',
+  restaurante: '🍽️',
+  otro: '📌',
+}
+
+export interface Reservation {
+  id: string
+  type: ResType
+  title: string
+  /** "AAAA-MM-DDTHH:MM" o solo fecha */
+  start?: string
+  end?: string
+  code?: string
+  notes?: string
+  place?: Place
+}
+
+export interface CheckItem {
+  id: string
+  text: string
+  done: boolean
+  group?: string
+}
+
+export interface Trip {
+  id: string
+  name: string
+  destination: Place
+  start: string
+  end: string
+  /** Moneda principal del viaje (COP, MXN, USD…) */
+  currency: string
+  budget?: number
+  cover?: string
+  notes?: string
+  days: Day[]
+  /** Lugares guardados sin día todavía */
+  ideas: Stop[]
+  expenses: Expense[]
+  reservations: Reservation[]
+  checklist: CheckItem[]
+  owner: string
+  members: string[]
+  /** Código para unirse con el enlace de invitación */
+  shareCode: string
+  createdAt: string
+  updatedAt: string
+  updatedBy?: string
+}
+
+/** Lo que el cliente puede mandar al crear/guardar (lo demás lo pone el servidor). */
+export type TripDraft = Omit<Trip, 'id' | 'owner' | 'members' | 'shareCode' | 'createdAt' | 'updatedAt' | 'updatedBy'>
+
+export interface Member {
+  username: string
+  name: string
+}
+
+export interface Profile {
+  username: string
+  name: string
+  /** Lugar de origen: desde aquí se miden las distancias iniciales */
+  home?: Place
+}
