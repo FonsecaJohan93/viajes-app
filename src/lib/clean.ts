@@ -1,4 +1,4 @@
-import { EXPENSE_CATS, RES_TYPES, type CheckItem, type Day, type Expense, type Place, type Reservation, type Stop, type TripDraft } from '../types.ts'
+import { EXPENSE_CATS, RES_TYPES, type Block, type CheckItem, type Day, type Expense, type Place, type Reservation, type Stop, type TripDraft } from '../types.ts'
 
 /** Valida lo que llega del cliente antes de guardarlo (lo usan las funciones). */
 
@@ -33,6 +33,14 @@ export function cleanPlace(v: unknown): Place | null {
   })
 }
 
+function cleanBlock(v: unknown): Block | null {
+  const b = v as Record<string, unknown> | null
+  const title = str(b?.title, 60)
+  const from = hhmm(b?.from)
+  if (!b || !title || !from) return null
+  return strip({ id: id(b.id), title, icon: str(b.icon, 8), from, to: hhmm(b.to) })
+}
+
 function cleanStop(v: unknown): Stop | null {
   const s = v as Record<string, unknown> | null
   const place = cleanPlace(s?.place)
@@ -44,7 +52,8 @@ function cleanDay(v: unknown): Day | null {
   const d = v as Record<string, unknown> | null
   const dt = date(d?.date)
   if (!d || !dt) return null
-  return strip({ date: dt.slice(0, 10), title: str(d.title, 80), stops: arr(d.stops, cleanStop, 60) })
+  const blocks = arr(d.blocks, cleanBlock, 30)
+  return strip({ date: dt.slice(0, 10), title: str(d.title, 80), stops: arr(d.stops, cleanStop, 60), blocks: blocks.length ? blocks : undefined })
 }
 
 function cleanExpense(v: unknown): Expense | null {

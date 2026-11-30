@@ -49,3 +49,7 @@ body {
 .leaflet-popup-content {
   font: 600 13px system-ui;
 }
+
+.leaflet-container.cursor-crosshair {
+  cursor: crosshair;
+}

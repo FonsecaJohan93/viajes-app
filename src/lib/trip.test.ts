@@ -16,6 +16,14 @@ test('syncDays manda a ideas las paradas de días que salen', () => {
   assert.deepEqual(r.ideas, [stop])
 })
 
+test('syncDays: al mover el viaje a otras fechas, cada día conserva sus lugares', () => {
+  const a = { id: 'a', place: { name: 'A', lat: 1, lon: 1 } }
+  const b = { id: 'b', place: { name: 'B', lat: 1, lon: 1 } }
+  const r = syncDays({ start: '2027-02-10', end: '2027-02-11', days: [{ date: '2027-01-04', title: 'Llegada', stops: [a] }, { date: '2027-01-05', stops: [b] }], ideas: [] })
+  assert.deepEqual(r.days.map((d) => [d.date, d.title, d.stops.map((s) => s.id)]), [['2027-02-10', 'Llegada', ['a']], ['2027-02-11', undefined, ['b']]])
+  assert.equal(r.ideas.length, 0)
+})
+
 test('km Manizales–Cali ≈ 180 km', () => {
   const d = km({ lat: 5.0703, lon: -75.5138 }, { lat: 3.4516, lon: -76.532 })
   assert.ok(d > 170 && d < 220, String(d))

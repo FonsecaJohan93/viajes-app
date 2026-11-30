@@ -5,12 +5,16 @@ import type { Place } from '../../src/types.ts'
 // Buscador de lugares.
 //   GET /api/places?q=texto[&lat=&lon=]          buscar un sitio
 //   GET /api/places?suggest=1&lat=&lon=&city=    sitios turísticos cerca del destino
+//   GET /api/places?rev=1&lat=&lon=              qué hay en ese punto (para agregar desde el mapa)
+//   GET /api/places?photo=1&name=&lat=&lon=      una foto del lugar (Google o Wikipedia)
 //
 // Con GOOGLE_PLACES_API_KEY en Netlify usa Google Places (New): nombre, dirección,
 // calificación, tipo, resumen y foto. Sin clave usa OpenStreetMap (Nominatim) para
 // buscar y Wikipedia (artículos con coordenadas, ordenados por visitas) para sugerir.
 
-const UA = { 'User-Agent': 'Rumbo-viajes/0.1 (app personal de planeación de viajes)' }
+const UA = {
+  'User-Agent': 'Rumbo-viajes/0.1 (app personal de planeación de viajes)',
+}
 
 async function google(key: string, textQuery: string, lat?: number, lon?: number, photos = 6): Promise<Place[]> {
   const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
@@ -25,7 +29,16 @@ async function google(key: string, textQuery: string, lat?: number, lon?: number
       textQuery,
       languageCode: 'es',
       maxResultCount: 12,
-      ...(lat !== undefined && lon !== undefined ? { locationBias: { circle: { center: { latitude: lat, longitude: lon }, radius: 40000 } } } : {}),
+      ...(lat !== undefined && lon !== undefined
+        ? {
+            locationBias: {
+              circle: {
+                center: { latitude: lat, longitude: lon },
+                radius: 40000,
+              },
+            },
+          }
+        : {}),
     }),
   })
   if (!res.ok) throw new Error(`Google Places respondió ${res.status}`)
@@ -58,15 +71,45 @@ async function google(key: string, textQuery: string, lat?: number, lon?: number
 
 // Tipos de OpenStreetMap más comunes, en español
 const OSM_KIND: Record<string, string> = {
-  city: 'Ciudad', town: 'Pueblo', village: 'Pueblo', museum: 'Museo', park: 'Parque', restaurant: 'Restaurante', cafe: 'Café', hotel: 'Hotel',
-  attraction: 'Atracción', viewpoint: 'Mirador', place_of_worship: 'Templo', cathedral: 'Catedral', church: 'Iglesia', aerodrome: 'Aeropuerto',
-  stadium: 'Estadio', zoo: 'Zoológico', theatre: 'Teatro', marketplace: 'Mercado', mall: 'Centro comercial', bar: 'Bar', beach: 'Playa',
-  monument: 'Monumento', memorial: 'Monumento', artwork: 'Obra de arte', gallery: 'Galería', square: 'Plaza', hostel: 'Hostal', guest_house: 'Hospedaje',
+  city: 'Ciudad',
+  town: 'Pueblo',
+  village: 'Pueblo',
+  museum: 'Museo',
+  park: 'Parque',
+  restaurant: 'Restaurante',
+  cafe: 'Café',
+  hotel: 'Hotel',
+  attraction: 'Atracción',
+  viewpoint: 'Mirador',
+  place_of_worship: 'Templo',
+  cathedral: 'Catedral',
+  church: 'Iglesia',
+  aerodrome: 'Aeropuerto',
+  stadium: 'Estadio',
+  zoo: 'Zoológico',
+  theatre: 'Teatro',
+  marketplace: 'Mercado',
+  mall: 'Centro comercial',
+  bar: 'Bar',
+  beach: 'Playa',
+  monument: 'Monumento',
+  memorial: 'Monumento',
+  artwork: 'Obra de arte',
+  gallery: 'Galería',
+  square: 'Plaza',
+  hostel: 'Hostal',
+  guest_house: 'Hospedaje',
 }
 
 async function nominatim(q: string, lat?: number, lon?: number): Promise<Place[]> {
   const u = new URL('https://nominatim.openstreetmap.org/search')
-  u.search = new URLSearchParams({ q, format: 'jsonv2', limit: '10', 'accept-language': 'es', addressdetails: '0' }).toString()
+  u.search = new URLSearchParams({
+    q,
+    format: 'jsonv2',
+    limit: '10',
+    'accept-language': 'es',
+    addressdetails: '0',
+  }).toString()
   if (lat !== undefined && lon !== undefined) u.searchParams.set('viewbox', `${lon - 0.6},${lat + 0.6},${lon + 0.6},${lat - 0.6}`)
   const res = await fetch(u, { headers: UA })
   if (!res.ok) throw new Error(`OpenStreetMap respondió ${res.status}`)
@@ -121,7 +164,8 @@ async function wikiNear(lang: string, lat: number, lon: number): Promise<(Place 
 }
 
 // Lo que no es "para visitar": barrios, calles, colegios, divisiones administrativas…
-const BORING = /\b(barrio|comuna|corregimiento|vereda|municipio|localidad|colonia|alcaldía|calle|avenida|carrera|autopista|colegio|escuela|universidad|hospital|estación de|neighborhood|street|school|county|township|district|high school|elementary|census|departamento|department|provincia|province|región|region|país|country|state|estado de|capital de|área metropolitana|metropolitan area)\b/i
+const BORING =
+  /\b(barrio|comuna|corregimiento|vereda|municipio|localidad|colonia|alcaldía|calle|avenida|carrera|autopista|colegio|escuela|universidad|hospital|estación de|neighborhood|street|school|county|township|district|high school|elementary|census|departamento|department|provincia|province|región|region|país|country|state|estado de|capital de|área metropolitana|metropolitan area)\b/i
 
 async function wikiSuggest(lat: number, lon: number, city?: string): Promise<Place[]> {
   const [es, en] = await Promise.all([wikiNear('es', lat, lon), wikiNear('en', lat, lon)])
@@ -139,6 +183,63 @@ async function wikiSuggest(lat: number, lon: number, city?: string): Promise<Pla
   return all.slice(0, 20).map(({ views: _v, ...p }) => p)
 }
 
+async function reverse(lat: number, lon: number): Promise<Place | null> {
+  const u = new URL('https://nominatim.openstreetmap.org/reverse')
+  u.search = new URLSearchParams({
+    lat: String(lat),
+    lon: String(lon),
+    format: 'jsonv2',
+    zoom: '18',
+    'accept-language': 'es',
+  }).toString()
+  const res = await fetch(u, { headers: UA })
+  if (!res.ok) return null
+  const p = (await res.json()) as any
+  if (!p?.display_name) return null
+  const parts = String(p.display_name).split(', ')
+  return {
+    name: p.name || parts[0],
+    lat,
+    lon,
+    address: parts.slice(p.name ? 1 : 0, 5).join(', '),
+    kind: OSM_KIND[p.type] ?? (p.type && !['yes', 'administrative', 'unclassified', 'residential', 'house'].includes(p.type) ? String(p.type).replace(/_/g, ' ') : undefined),
+    source: 'manual',
+  }
+}
+
+/** Foto de un artículo de Wikipedia con ese nombre que quede cerca (≤ 3 km). */
+async function wikiPhoto(name: string, lat: number, lon: number): Promise<{ photo: string; url: string } | null> {
+  for (const lang of ['es', 'en']) {
+    const u = new URL(`https://${lang}.wikipedia.org/w/api.php`)
+    u.search = new URLSearchParams({
+      action: 'query',
+      format: 'json',
+      generator: 'search',
+      gsrsearch: name,
+      gsrlimit: '5',
+      prop: 'pageimages|coordinates',
+      piprop: 'thumbnail',
+      pithumbsize: '480',
+    }).toString()
+    const res = await fetch(u, { headers: UA }).catch(() => null)
+    if (!res?.ok) continue
+    const pages = (Object.values(((await res.json()) as any).query?.pages ?? {}) as any[]).sort((a, b) => a.index - b.index)
+    const hit = pages.find((p) => {
+      const c = p.coordinates?.[0]
+      if (!p.thumbnail?.source || !c) return false
+      const dLat = (c.lat - lat) * 111
+      const dLon = (c.lon - lon) * 111 * Math.cos((lat * Math.PI) / 180)
+      return Math.hypot(dLat, dLon) <= 3
+    })
+    if (hit)
+      return {
+        photo: hit.thumbnail.source,
+        url: `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(hit.title.replace(/ /g, '_'))}`,
+      }
+  }
+  return null
+}
+
 export default async (req: Request) => {
   if (!userFromRequest(req)) return json({ error: 'Sesión vencida, vuelve a entrar' }, 401)
   const sp = new URL(req.url).searchParams
@@ -150,6 +251,29 @@ export default async (req: Request) => {
   const provider = key ? 'google' : 'libre'
 
   try {
+    const hasPoint = lat !== undefined && lon !== undefined && !isNaN(lat) && !isNaN(lon)
+    if (sp.get('rev')) {
+      if (!hasPoint) return json({ error: 'Falta el punto' }, 400)
+      return json({
+        place: (await reverse(lat!, lon!)) ?? {
+          name: 'Lugar marcado',
+          lat,
+          lon,
+          source: 'manual',
+        },
+        provider,
+      })
+    }
+    if (sp.get('photo')) {
+      const name = sp.get('name')?.slice(0, 120)
+      if (!hasPoint || !name) return json({ error: 'Falta el lugar' }, 400)
+      if (key) {
+        const [g] = await google(key, name, lat, lon, 1).catch(() => [] as Place[])
+        if (g?.photo) return json({ photo: g.photo, source: 'google' })
+      }
+      const w = await wikiPhoto(name, lat!, lon!)
+      return json(w ? { photo: w.photo, source: 'wiki' } : { photo: null })
+    }
     if (sp.get('suggest')) {
       if (lat === undefined || lon === undefined || isNaN(lat) || isNaN(lon)) return json({ error: 'Falta el destino' }, 400)
       const places = key ? await google(key, `principales atracciones turísticas${city ? ` en ${city}` : ''}`, lat, lon, 12) : await wikiSuggest(lat, lon, city)
@@ -157,7 +281,10 @@ export default async (req: Request) => {
     }
     if (!q || q.length < 2) return json({ places: [], provider })
     const places = key ? await google(key, q, lat, lon) : await nominatim(q, lat, lon)
-    return json({ places: places.filter((p) => isFinite(p.lat) && isFinite(p.lon)), provider })
+    return json({
+      places: places.filter((p) => isFinite(p.lat) && isFinite(p.lon)),
+      provider,
+    })
   } catch (e) {
     return json({ error: `No se pudo buscar: ${(e as Error).message}` }, 502)
   }

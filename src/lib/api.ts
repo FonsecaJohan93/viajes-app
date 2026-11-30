@@ -96,3 +96,6 @@ export const searchPlaces = (q: string, near?: { lat: number; lon: number }) =>
   call<{ places: Place[]; provider: Provider }>(`/api/places?q=${encodeURIComponent(q)}${near ? `&lat=${near.lat}&lon=${near.lon}` : ''}`)
 export const suggestPlaces = (near: { lat: number; lon: number }, city?: string) =>
   call<{ places: Place[]; provider: Provider }>(`/api/places?suggest=1&lat=${near.lat}&lon=${near.lon}${city ? `&city=${encodeURIComponent(city)}` : ''}`)
+export const reversePlace = (p: { lat: number; lon: number }) => call<{ place: Place }>(`/api/places?rev=1&lat=${p.lat}&lon=${p.lon}`).then((r) => r.place)
+export const placePhoto = (p: Place) =>
+  call<{ photo: string | null }>(`/api/places?photo=1&name=${encodeURIComponent(p.name)}&lat=${p.lat}&lon=${p.lon}`).then((r) => r.photo)

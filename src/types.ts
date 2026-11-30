@@ -24,11 +24,33 @@ export interface Stop {
   done?: boolean
 }
 
+/** Franja de tiempo sin lugar: desayuno, descanso, parchar… */
+export interface Block {
+  id: string
+  title: string
+  icon?: string
+  /** "HH:MM" */
+  from: string
+  to?: string
+}
+
+export const BLOCK_PRESETS: { icon: string; title: string }[] = [
+  { icon: '☕', title: 'Desayuno' },
+  { icon: '🍽️', title: 'Almuerzo' },
+  { icon: '🌙', title: 'Cena' },
+  { icon: '🛋️', title: 'Parchar' },
+  { icon: '😴', title: 'Descanso' },
+  { icon: '🚗', title: 'Traslado' },
+  { icon: '🧳', title: 'Empacar' },
+  { icon: '⏳', title: 'Libre' },
+]
+
 export interface Day {
   /** AAAA-MM-DD */
   date: string
   title?: string
   stops: Stop[]
+  blocks?: Block[]
 }
 
 export const EXPENSE_CATS = ['transporte', 'alojamiento', 'comida', 'actividades', 'compras', 'otros'] as const

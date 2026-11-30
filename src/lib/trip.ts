@@ -17,13 +17,14 @@ export function datesBetween(start: string, end: string): string[] {
   return out
 }
 
-/** Ajusta los días a las fechas: conserva los que siguen dentro, crea los que faltan y
- *  pasa a "ideas" las paradas de días que quedaron fuera. */
+/** Ajusta los días a las fechas nuevas conservando el orden: el Día 1 sigue siendo el Día 1
+ *  (con sus lugares y franjas) aunque cambie la fecha. Si quedan menos días, los lugares de
+ *  los días que sobran pasan a "ideas". */
 export function syncDays(trip: Pick<Trip, 'start' | 'end' | 'days' | 'ideas'>): { days: Day[]; ideas: Trip['ideas'] } {
   const want = datesBetween(trip.start, trip.end)
-  const byDate = new Map(trip.days.map((d) => [d.date, d]))
-  const days = want.map((date) => byDate.get(date) ?? { date, stops: [] })
-  const lost = trip.days.filter((d) => !want.includes(d.date)).flatMap((d) => d.stops)
+  const old = [...trip.days].sort((a, b) => a.date.localeCompare(b.date))
+  const days = want.map((date, i) => (old[i] ? { ...old[i], date } : { date, stops: [] }))
+  const lost = old.slice(want.length).flatMap((d) => d.stops)
   return { days, ideas: [...trip.ideas, ...lost] }
 }
 
