@@ -17,17 +17,10 @@ export function Header({
   menu?: { current?: string; tab?: string }
 }) {
   const navigate = useNavigate()
-  const [open, setOpen] = useState(false)
   const goBack = () => ((window.history.state?.idx ?? 0) > 0 ? navigate(-1) : navigate(back ?? '/', { replace: true }))
   return (
     <header className="sticky top-0 z-[500] flex items-center gap-2 border-b border-line bg-ink/90 px-4 py-3 backdrop-blur">
-      {menu && (
-        <button onClick={() => setOpen(true)} aria-label="Mis viajes" className="-my-1 -ml-2 rounded-full p-2 text-slate-600 active:bg-black/5">
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-            <path d="M3 5h14M3 10h14M3 15h14" />
-          </svg>
-        </button>
-      )}
+      {menu && <MenuButton current={menu.current} tab={menu.tab} />}
       {back && !menu && (
         <button onClick={goBack} aria-label="Volver" className="-my-1 -ml-2 rounded-full p-2 text-slate-600 active:bg-black/5">
           <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2">
@@ -40,8 +33,22 @@ export function Header({
         {sub && <div className="truncate text-xs text-slate-500">{sub}</div>}
       </div>
       {actions}
-      {open && menu && <TripsMenu current={menu.current} tab={menu.tab} onClose={() => setOpen(false)} />}
     </header>
+  )
+}
+
+/** Botón ☰ que abre el menú lateral (perfil + viajes). */
+export function MenuButton({ current, tab }: { current?: string; tab?: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button onClick={() => setOpen(true)} aria-label="Menú" className="-my-1 -ml-2 rounded-full p-2 text-slate-600 active:bg-black/5">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <path d="M3 5h14M3 10h14M3 15h14" />
+        </svg>
+      </button>
+      {open && <TripsMenu current={current} tab={tab} onClose={() => setOpen(false)} />}
+    </>
   )
 }
 

@@ -6,6 +6,7 @@ import { fmtKm, km, travelHint } from '../lib/geo'
 import { Header } from '../components/ui'
 import Itinerary from './tabs/Itinerary'
 import MapTab from './tabs/MapTab'
+import Feed from './tabs/Feed'
 import Explore from './tabs/Explore'
 import Budget from './tabs/Budget'
 import Bookings from './tabs/Bookings'
@@ -14,6 +15,7 @@ import Group from './tabs/Group'
 
 const TABS = [
   ['itinerario', '🗓️ Itinerario'],
+  ['fotos', '📸 Fotos'],
   ['mapa', '🗺️ Mapa'],
   ['explorar', '✨ Explorar'],
   ['gastos', '💰 Gastos'],
@@ -83,6 +85,7 @@ export default function TripPage() {
       {error && <p className="mx-4 mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">{error}</p>}
       <div className="px-4 pb-24 pt-4">
         {tab === 'itinerario' && <Itinerary trip={trip} />}
+        {tab === 'fotos' && <Feed trip={trip} />}
         {tab === 'mapa' && <MapTab trip={trip} />}
         {tab === 'explorar' && <Explore trip={trip} />}
         {tab === 'gastos' && <Budget trip={trip} />}

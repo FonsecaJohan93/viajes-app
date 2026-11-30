@@ -5,7 +5,7 @@ import { SAMPLE_TRIPS } from '../lib/seed'
 import { daysUntil, fmtRange, tripStatus } from '../lib/trip'
 import { fmtKm, km, travelHint } from '../lib/geo'
 import type { Trip } from '../types'
-import { Button, ErrorBox } from '../components/ui'
+import { Button, ErrorBox, MenuButton } from '../components/ui'
 
 const GRADIENTS = ['from-cyan-700 to-teal-500', 'from-orange-600 to-amber-400', 'from-violet-700 to-fuchsia-500', 'from-emerald-700 to-lime-500', 'from-rose-700 to-orange-400']
 
@@ -62,13 +62,11 @@ export default function Home() {
   return (
     <div className="px-4 pb-16 pt-5">
       <div className="mb-5 flex items-center gap-3">
+        <MenuButton />
         <div className="flex-1">
           <div className="text-sm text-slate-500">Hola, {session.name.split(' ')[0]}</div>
           <h1 className="text-2xl font-bold">Mis viajes</h1>
         </div>
-        <Link to="/perfil" className="rounded-full bg-panel px-3 py-2 text-sm font-medium">
-          👤 Perfil
-        </Link>
       </div>
 
       {!home && (

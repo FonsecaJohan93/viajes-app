@@ -1,13 +1,15 @@
 import { useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
-import { useStore } from '../lib/store'
+import { signOut, useStore } from '../lib/store'
 import { fmtRange, tripStatus } from '../lib/trip'
 
 /** Menú lateral con todos los viajes para saltar de uno a otro. */
 export default function TripsMenu({ current, tab, onClose }: { current?: string; tab?: string; onClose: () => void }) {
   const tripsMap = useStore((s) => s.trips)
-  const name = useStore((s) => s.profile?.name ?? s.session?.username)
+  const profile = useStore((s) => s.profile)
+  const session = useStore((s) => s.session)
+  const name = profile?.name ?? session?.name ?? session?.username ?? ''
   const trips = Object.values(tripsMap).sort((a, b) => a.start.localeCompare(b.start))
   const upcoming = trips.filter((t) => tripStatus(t) !== 'pasado')
   const past = trips.filter((t) => tripStatus(t) === 'pasado')
@@ -59,6 +61,16 @@ export default function TripsMenu({ current, tab, onClose }: { current?: string;
             ✕
           </button>
         </div>
+        <Link to="/perfil" onClick={onClose} className="mx-2 mt-2 flex items-center gap-3 rounded-2xl bg-accent-soft px-3 py-3 active:brightness-95">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent text-lg font-bold text-white">{(name || '?')[0].toUpperCase()}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-semibold">{name}</span>
+            <span className="block truncate text-xs text-slate-600">
+              {profile?.home ? `🏠 ${profile.home.name.split(',')[0]}` : '🏠 Pon tu lugar de origen'}
+            </span>
+          </span>
+          <span className="text-xs font-semibold text-accent">Editar</span>
+        </Link>
         <div className="flex-1 overflow-y-auto px-2 py-3">
           <div className="px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Mis viajes</div>
           {upcoming.map(item)}
@@ -77,9 +89,9 @@ export default function TripsMenu({ current, tab, onClose }: { current?: string;
           <Link to="/" onClick={onClose} className="block rounded-xl px-3 py-2.5 text-sm active:bg-black/5">
             🏠 Inicio
           </Link>
-          <Link to="/perfil" onClick={onClose} className="block rounded-xl px-3 py-2.5 text-sm active:bg-black/5">
-            👤 Perfil{name ? ` · ${name}` : ''}
-          </Link>
+          <button onClick={() => confirm('¿Cerrar sesión en este dispositivo?') && (onClose(), signOut())} className="block w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-500 active:bg-black/5">
+            🚪 Cerrar sesión
+          </button>
         </div>
       </nav>
     </div>,

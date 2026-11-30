@@ -10,7 +10,7 @@ import { DAY_COLORS } from '../../components/TripMap'
 import { Button, Empty, Field, inputClass, Sheet } from '../../components/ui'
 
 /** Dónde está una parada: índice del día (-1 = ideas) e índice en la lista. */
-type Loc = { day: number; i: number }
+export type Loc = { day: number; i: number }
 
 const listOf = (t: Trip, day: number) => (day < 0 ? t.ideas : t.days[day].stops)
 
@@ -30,7 +30,7 @@ function sortByTime(stops: Stop[]) {
   return [...stops].sort((a, b) => (a.time ?? '99').localeCompare(b.time ?? '99'))
 }
 
-function StopEditor({ trip, loc, onClose }: { trip: Trip; loc: Loc; onClose: () => void }) {
+export function StopEditor({ trip, loc, onClose }: { trip: Trip; loc: Loc; onClose: () => void }) {
   const s = listOf(trip, loc.day)[loc.i]
   const [time, setTime] = useState(s?.time ?? '')
   const [notes, setNotes] = useState(s?.notes ?? '')
@@ -341,7 +341,7 @@ function StopRow({
 }
 
 /** Busca foto (Google con clave, si no Wikipedia) para los lugares que no tienen. */
-async function fetchPhotos(trip: Trip, onProgress: (done: number, total: number) => void) {
+export async function fetchPhotos(trip: Trip, onProgress: (done: number, total: number) => void) {
   const missing = [...trip.days.flatMap((d) => d.stops), ...trip.ideas].filter((s) => !s.place.photo)
   let found = 0
   for (const [i, st] of missing.entries()) {
