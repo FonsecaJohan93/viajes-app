@@ -20,7 +20,9 @@ Igual que `../gym-app` y `../alabanza-app`: React 19 + TS + Vite + Tailwind v4 +
 `netlify dev --offline` (launch config `viajes-app`, Vite en :5177, funciones en :8890). Offline pierde los Blobs al reiniciar: recrear cuentas de prueba (`TEST_USER*` en `.env`).
 `npm test` corre `src/lib/*.test.ts`.
 
+## Deploy
+En vivo en https://rumbo-viajes-johan.netlify.app (sitio Netlify `rumbo-viajes-johan`, equipo `jefonsecar`). Repo **público** `FonsecaJohan93/viajes-app` (el usuario lo eligió igual que gym-app; LICENSE de todos los derechos reservados). Deploy = commit + push a `main` (agrupar cambios: cada deploy gasta créditos). Env en Netlify: `AUTH_SECRET`, `INVITE_CODE` (el de producción está solo en Netlify y en `.env` local como `PROD_INVITE_CODE`; **nunca escribirlo en el repo**; el `viajeros` de `.env.example` es solo para local).
+
 ## Pendiente / ideas
-- Deploy (GitHub + Netlify como gym-app) — no hecho todavía.
 - Clave de Google Places (la pone el usuario en Netlify; tiene costo por uso en Google Cloud).
 - Distancias son en línea recta con estimado; rutas reales = botón a Google Maps.
