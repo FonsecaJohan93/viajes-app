@@ -24,7 +24,18 @@ export interface Stop {
   done?: boolean
 }
 
-/** Franja de tiempo sin lugar: desayuno, descanso, parchar… */
+/** Un plan propuesto para votar en una franja. */
+export interface VoteOption {
+  id: string
+  title: string
+  place?: Place
+  /** usuario que lo propuso */
+  by?: string
+  /** usuarios que votaron por este plan (se puede votar por varios) */
+  votes: string[]
+}
+
+/** Franja de tiempo sin lugar: desayuno, descanso, parchar… Puede tener una votación de planes. */
 export interface Block {
   id: string
   title: string
@@ -32,6 +43,7 @@ export interface Block {
   /** "HH:MM" */
   from: string
   to?: string
+  options?: VoteOption[]
 }
 
 export const BLOCK_PRESETS: { icon: string; title: string }[] = [
@@ -43,6 +55,7 @@ export const BLOCK_PRESETS: { icon: string; title: string }[] = [
   { icon: '🚗', title: 'Traslado' },
   { icon: '🧳', title: 'Empacar' },
   { icon: '⏳', title: 'Libre' },
+  { icon: '🗳️', title: 'Por decidir' },
 ]
 
 export interface Day {

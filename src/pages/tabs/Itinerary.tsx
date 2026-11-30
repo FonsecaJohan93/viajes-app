@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { BLOCK_PRESETS, type Block, type Place, type Stop, type Trip } from '../../types'
 import { updateTrip, useStore } from '../../lib/store'
 import * as api from '../../lib/api'
+import { VoteSheet, findBlock, leader } from './Vote'
 import { datesBetween, fmtDay, syncDays, uid } from '../../lib/trip'
 import { fmtKm, km, mapsPlaceUrl, mapsRouteUrl, travelHint } from '../../lib/geo'
 import PlaceSearch from '../../components/PlaceSearch'
@@ -188,18 +189,21 @@ function DatesSheet({ trip, onClose }: { trip: Trip; onClose: () => void }) {
 }
 
 /** Franja de horario sin lugar (desayuno, parchar…): nueva o editando una existente. */
-function BlockSheet({ trip, day, block, onClose }: { trip: Trip; day: number; block?: Block; onClose: () => void }) {
+function BlockSheet({ trip, day, block, onClose, onVote }: { trip: Trip; day: number; block?: Block; onClose: () => void; onVote: (id: string) => void }) {
   const [b, setB] = useState<Block>(block ?? { id: uid(), title: '', icon: '☕', from: '09:00', to: '10:00' })
   const [toDay, setToDay] = useState(day)
   const bad = !b.title.trim() || !b.from || (!!b.to && b.to <= b.from)
-  const save = () => {
+  const save = (vote = false) => {
     updateTrip(trip.id, (t) => {
-      t.days[day].blocks = (t.days[day].blocks ?? []).filter((x) => x.id !== b.id)
+      // conservar los votos que haya ahora (pudieron llegar mientras se editaba)
+      const cur = findBlock(t, b.id)
+      if (cur) t.days[cur.day].blocks = t.days[cur.day].blocks!.filter((x) => x.id !== b.id)
       const dst = t.days[toDay]
-      dst.blocks = [...(dst.blocks ?? []), { ...b, title: b.title.trim(), to: b.to || undefined }].sort((x, y) => x.from.localeCompare(y.from))
+      dst.blocks = [...(dst.blocks ?? []), { ...b, title: b.title.trim(), to: b.to || undefined, options: cur?.block.options }].sort((x, y) => x.from.localeCompare(y.from))
       return t
     })
-    onClose()
+    if (vote) onVote(b.id)
+    else onClose()
   }
   const remove = () => {
     updateTrip(trip.id, (t) => ((t.days[day].blocks = (t.days[day].blocks ?? []).filter((x) => x.id !== b.id)), t))
@@ -246,10 +250,13 @@ function BlockSheet({ trip, day, block, onClose }: { trip: Trip; day: number; bl
               Quitar
             </Button>
           )}
-          <Button className="flex-1" disabled={bad} onClick={save}>
+          <Button className="flex-1" disabled={bad} onClick={() => save()}>
             Guardar
           </Button>
         </div>
+        <Button variant="soft" className="w-full" disabled={bad} onClick={() => save(true)}>
+          🗳️ {block?.options?.length ? 'Guardar e ir a la votación' : 'Guardar y poner a votación'}
+        </Button>
       </div>
     </Sheet>
   )
@@ -263,7 +270,16 @@ function BlockRow({ b, onOpen }: { b: Block; onOpen: () => void }) {
         {b.from}
         {b.to ? `–${b.to}` : ''}
       </span>
-      <span className="min-w-0 flex-1 truncate text-slate-700">{b.title}</span>
+      <span className="min-w-0 flex-1 text-slate-700">
+        <span className="block truncate">{b.title}</span>
+        {b.options?.length ? (
+          <span className="block truncate text-xs text-violet-700">
+            🗳️ {b.options.length} {b.options.length === 1 ? 'plan' : 'planes'}
+            {leader(b) ? ` · va ganando ${leader(b)!.title}` : ' · sin votos'}
+          </span>
+        ) : null}
+      </span>
+      {b.options?.length ? <span className="shrink-0 rounded-full bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-700">Votar</span> : null}
     </button>
   )
 }
@@ -353,10 +369,9 @@ export default function Itinerary({ trip }: { trip: Trip }) {
     const r = await fetchPhotos(trip, (i, n) => setPhotos(`Buscando fotos… ${i + 1} de ${n}`))
     setPhotos(r.found ? `Listo: ${r.found} ${r.found === 1 ? 'foto nueva' : 'fotos nuevas'}.` : 'No encontré fotos nuevas.')
   }
-  const [blockEdit, setBlockEdit] = useState<{
-    day: number
-    block?: Block
-  } | null>(null)
+  const [blockEdit, setBlockEdit] = useState<{ day: number; block?: Block } | null>(null)
+  const [voting, setVoting] = useState<string | null>(null)
+  const openBlock = (day: number, b: Block) => (b.options?.length ? setVoting(b.id) : setBlockEdit({ day, block: b }))
   const swap = (day: number, i: number, j: number) =>
     updateTrip(trip.id, (t) => {
       const l = listOf(t, day)
@@ -431,7 +446,7 @@ export default function Itinerary({ trip }: { trip: Trip }) {
                 {s.time &&
                   (d.blocks ?? [])
                     .filter((b) => b.from <= s.time! && !d.stops.slice(0, i).some((p) => p.time && b.from <= p.time))
-                    .map((b) => <BlockRow key={b.id} b={b} onOpen={() => setBlockEdit({ day: di, block: b })} />)}
+                    .map((b) => <BlockRow key={b.id} b={b} onOpen={() => openBlock(di, b)} />)}
                 <StopRow
                   key={s.id}
                   s={s}
@@ -447,7 +462,7 @@ export default function Itinerary({ trip }: { trip: Trip }) {
             {(d.blocks ?? [])
               .filter((b) => !d.stops.some((p) => p.time && b.from <= p.time))
               .map((b) => (
-                <BlockRow key={b.id} b={b} onOpen={() => setBlockEdit({ day: di, block: b })} />
+                <BlockRow key={b.id} b={b} onOpen={() => openBlock(di, b)} />
               ))}
             {di === trip.days.length - 1 && trip.departTime && (
               <p className="mt-2 text-sm text-slate-600">
@@ -497,7 +512,30 @@ export default function Itinerary({ trip }: { trip: Trip }) {
         )}
       </section>
 
-      {blockEdit && <BlockSheet trip={trip} day={blockEdit.day} block={blockEdit.block} onClose={() => setBlockEdit(null)} />}
+      {blockEdit && (
+        <BlockSheet
+          trip={trip}
+          day={blockEdit.day}
+          block={blockEdit.block}
+          onClose={() => setBlockEdit(null)}
+          onVote={(id) => {
+            setBlockEdit(null)
+            setVoting(id)
+          }}
+        />
+      )}
+      {voting && (
+        <VoteSheet
+          trip={trip}
+          blockId={voting}
+          onClose={() => setVoting(null)}
+          onEdit={() => {
+            const h = findBlock(trip, voting)
+            setVoting(null)
+            if (h) setBlockEdit({ day: h.day, block: h.block })
+          }}
+        />
+      )}
       {dates && <DatesSheet trip={trip} onClose={() => setDates(false)} />}
       {editing && <StopEditor trip={trip} loc={editing} onClose={() => setEditing(null)} />}
       {adding !== null && <AddPlaceSheet trip={trip} day={adding} onClose={() => setAdding(null)} />}

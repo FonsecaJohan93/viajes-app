@@ -53,9 +53,14 @@ export default function TripPage() {
         sub={`${fmtRange(trip.start, trip.end)}${status === 'proximo' ? ` · faltan ${n} días` : status === 'en-curso' ? ' · en curso' : ''}`}
         menu={{ current: trip.id, tab }}
         actions={
-          <span className="text-xs text-slate-400" aria-live="polite">
-            {saving ? 'Guardando…' : ''}
-          </span>
+          <>
+            <span className="text-xs text-slate-400" aria-live="polite">
+              {saving ? 'Guardando…' : ''}
+            </span>
+            <Link to={`/viaje/${trip.id}/grupo`} replace className="flex items-center gap-1 rounded-full bg-accent-soft px-3 py-1.5 text-sm font-semibold text-accent active:brightness-95">
+              👥 {trip.members.length > 1 ? trip.members.length : 'Invitar'}
+            </Link>
+          </>
         }
       />
       <nav className="no-scrollbar sticky top-[57px] z-[400] flex gap-1 overflow-x-auto border-b border-line bg-ink/95 px-3 py-2 backdrop-blur">

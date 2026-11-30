@@ -1,4 +1,4 @@
-import { EXPENSE_CATS, RES_TYPES, type Block, type CheckItem, type Day, type Expense, type Place, type Reservation, type Stop, type TripDraft } from '../types.ts'
+import { EXPENSE_CATS, RES_TYPES, type Block, type CheckItem, type VoteOption, type Day, type Expense, type Place, type Reservation, type Stop, type TripDraft } from '../types.ts'
 
 /** Valida lo que llega del cliente antes de guardarlo (lo usan las funciones). */
 
@@ -33,12 +33,21 @@ export function cleanPlace(v: unknown): Place | null {
   })
 }
 
+function cleanOption(v: unknown): VoteOption | null {
+  const o = v as Record<string, unknown> | null
+  const title = str(o?.title, 80)
+  if (!o || !title) return null
+  const votes = [...new Set(arr(o.votes, (x) => str(x, 40) ?? null, 50))]
+  return strip({ id: id(o.id), title, place: cleanPlace(o.place) ?? undefined, by: str(o.by, 40), votes })
+}
+
 function cleanBlock(v: unknown): Block | null {
   const b = v as Record<string, unknown> | null
   const title = str(b?.title, 60)
   const from = hhmm(b?.from)
   if (!b || !title || !from) return null
-  return strip({ id: id(b.id), title, icon: str(b.icon, 8), from, to: hhmm(b.to) })
+  const options = arr(b.options, cleanOption, 20)
+  return strip({ id: id(b.id), title, icon: str(b.icon, 8), from, to: hhmm(b.to), options: options.length ? options : undefined })
 }
 
 function cleanStop(v: unknown): Stop | null {

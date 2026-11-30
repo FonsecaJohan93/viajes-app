@@ -24,6 +24,13 @@ test('syncDays: al mover el viaje a otras fechas, cada día conserva sus lugares
   assert.equal(r.ideas.length, 0)
 })
 
+test('cleanTrip conserva la votación de una franja y quita votos repetidos', () => {
+  const t = JSON.parse(JSON.stringify(SAMPLE_TRIPS[0]))
+  t.days[0].blocks = [{ id: 'b', title: 'Por decidir', from: '14:00', to: '16:00', options: [{ id: 'o', title: 'Termales', by: 'ana', votes: ['ana', 'ana', 'johan'] }, { title: '' }] }]
+  const c = cleanTrip(t)!
+  assert.deepEqual(c.days[0].blocks![0].options, [{ id: 'o', title: 'Termales', by: 'ana', votes: ['ana', 'johan'] }])
+})
+
 test('km Manizales–Cali ≈ 180 km', () => {
   const d = km({ lat: 5.0703, lon: -75.5138 }, { lat: 3.4516, lon: -76.532 })
   assert.ok(d > 170 && d < 220, String(d))
