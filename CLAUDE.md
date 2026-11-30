@@ -14,7 +14,8 @@ Igual que `../gym-app` y `../alabanza-app`: React 19 + TS + Vite + Tailwind v4 +
 - `src/lib/clean.ts` — valida todo lo que llega al servidor (lo usan las funciones; imports con `.ts` para que Node lo corra en tests).
 - `src/lib/trip.ts` (fechas locales, `syncDays`: al cambiar fechas, paradas de días que salen pasan a Ideas; totales y "cuentas claras"), `src/lib/geo.ts` (haversine, estimado de tiempo a pie/carro/avión, enlaces a Google Maps y ruta del día).
 - `src/lib/seed.ts` — borrador de los 4 viajes de prueba del usuario (Manizales, Cali, CDMX, St. Louis) con fechas tentativas y coordenadas aproximadas; botón "Cargar los 4 viajes de prueba" en Inicio cuando no hay viajes.
-- Pantalla del viaje `/viaje/:id/:tab`: itinerario, mapa, explorar, gastos, reservas, lista, grupo.
+- Pantalla del viaje `/viaje/:id/:tab`: itinerario, mapa, explorar, gastos, reservas, lista, grupo. El botón ☰ del encabezado abre `components/TripsMenu.tsx` (menú lateral con todos los viajes; cambia de viaje conservando la pestaña; va con portal porque el header tiene `backdrop-blur`).
+- Itinerario arriba: tarjeta de llegada/salida (`DatesSheet`): fechas + hora (`arriveTime`/`departTime` "HH:MM" en el viaje). Cambiar fechas usa `syncDays` y avisa cuántos lugares pasan a Ideas.
 
 ## Local
 `netlify dev --offline` (launch config `viajes-app`, Vite en :5177, funciones en :8890). Offline pierde los Blobs al reiniciar: recrear cuentas de prueba (`TEST_USER*` en `.env`).

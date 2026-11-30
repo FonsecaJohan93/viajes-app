@@ -92,6 +92,10 @@ export interface Trip {
   destination: Place
   start: string
   end: string
+  /** Hora de llegada el primer día ("HH:MM") */
+  arriveTime?: string
+  /** Hora de salida el último día ("HH:MM") */
+  departTime?: string
   /** Moneda principal del viaje (COP, MXN, USD…) */
   currency: string
   budget?: number

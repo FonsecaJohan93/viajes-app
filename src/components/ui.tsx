@@ -1,12 +1,34 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import TripsMenu from './TripsMenu'
 import { useNavigate } from 'react-router-dom'
 
-export function Header({ title, sub, back, actions }: { title: ReactNode; sub?: ReactNode; back?: string; actions?: ReactNode }) {
+export function Header({
+  title,
+  sub,
+  back,
+  actions,
+  menu,
+}: {
+  title: ReactNode
+  sub?: ReactNode
+  back?: string
+  actions?: ReactNode
+  /** Muestra el botón del menú lateral de viajes (con el viaje y pestaña actuales). */
+  menu?: { current?: string; tab?: string }
+}) {
   const navigate = useNavigate()
+  const [open, setOpen] = useState(false)
   const goBack = () => ((window.history.state?.idx ?? 0) > 0 ? navigate(-1) : navigate(back ?? '/', { replace: true }))
   return (
     <header className="sticky top-0 z-[500] flex items-center gap-2 border-b border-line bg-ink/90 px-4 py-3 backdrop-blur">
-      {back && (
+      {menu && (
+        <button onClick={() => setOpen(true)} aria-label="Mis viajes" className="-my-1 -ml-2 rounded-full p-2 text-slate-600 active:bg-black/5">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <path d="M3 5h14M3 10h14M3 15h14" />
+          </svg>
+        </button>
+      )}
+      {back && !menu && (
         <button onClick={goBack} aria-label="Volver" className="-my-1 -ml-2 rounded-full p-2 text-slate-600 active:bg-black/5">
           <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M12.5 4 6.5 10l6 6" strokeLinecap="round" strokeLinejoin="round" />
@@ -18,6 +40,7 @@ export function Header({ title, sub, back, actions }: { title: ReactNode; sub?: 
         {sub && <div className="truncate text-xs text-slate-500">{sub}</div>}
       </div>
       {actions}
+      {open && menu && <TripsMenu current={menu.current} tab={menu.tab} onClose={() => setOpen(false)} />}
     </header>
   )
 }

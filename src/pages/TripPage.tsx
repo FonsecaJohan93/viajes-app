@@ -51,7 +51,7 @@ export default function TripPage() {
       <Header
         title={trip.name}
         sub={`${fmtRange(trip.start, trip.end)}${status === 'proximo' ? ` · faltan ${n} días` : status === 'en-curso' ? ' · en curso' : ''}`}
-        back="/"
+        menu={{ current: trip.id, tab }}
         actions={
           <span className="text-xs text-slate-400" aria-live="polite">
             {saving ? 'Guardando…' : ''}

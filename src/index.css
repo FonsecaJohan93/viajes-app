@@ -30,6 +30,14 @@ body {
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom);
 }
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+@keyframes slide-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
 
 .no-scrollbar::-webkit-scrollbar {
   display: none;

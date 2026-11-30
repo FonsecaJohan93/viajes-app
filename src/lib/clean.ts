@@ -5,6 +5,7 @@ import { EXPENSE_CATS, RES_TYPES, type CheckItem, type Day, type Expense, type P
 const str = (v: unknown, max = 200): string | undefined => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined)
 const num = (v: unknown): number | undefined => (typeof v === 'number' && isFinite(v) ? v : undefined)
 const date = (v: unknown): string | undefined => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 16) : undefined)
+const hhmm = (v: unknown): string | undefined => (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : undefined)
 const id = (v: unknown) => str(v, 40) ?? Math.random().toString(36).slice(2, 10)
 const arr = <T>(v: unknown, f: (x: unknown) => T | null, max = 300): T[] =>
   Array.isArray(v) ? v.slice(0, max).map(f).filter((x): x is T => x !== null) : []
@@ -98,6 +99,8 @@ export function cleanTrip(v: unknown): TripDraft | null {
     destination,
     start,
     end: end < start ? start : end,
+    arriveTime: hhmm(t.arriveTime),
+    departTime: hhmm(t.departTime),
     currency: str(t.currency, 3)?.toUpperCase() ?? 'USD',
     budget: num(t.budget),
     cover: str(t.cover, 600),

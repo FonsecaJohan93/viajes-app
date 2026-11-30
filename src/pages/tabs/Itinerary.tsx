@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Place, Stop, Trip } from '../../types'
 import { updateTrip, useStore } from '../../lib/store'
-import { fmtDay, uid } from '../../lib/trip'
+import { datesBetween, fmtDay, syncDays, uid } from '../../lib/trip'
 import { fmtKm, km, mapsPlaceUrl, mapsRouteUrl, travelHint } from '../../lib/geo'
 import PlaceSearch from '../../components/PlaceSearch'
 import { DAY_COLORS } from '../../components/TripMap'
@@ -129,6 +129,51 @@ export function AddPlaceSheet({ trip, day, onClose }: { trip: Trip; day: number;
   )
 }
 
+/** Llegada y salida del viaje, con hora. Cambiar las fechas ajusta los días. */
+function DatesSheet({ trip, onClose }: { trip: Trip; onClose: () => void }) {
+  const [arrive, setArrive] = useState(`${trip.start}T${trip.arriveTime ?? ''}`)
+  const [depart, setDepart] = useState(`${trip.end}T${trip.departTime ?? ''}`)
+  const [aDate, aTime] = [arrive.slice(0, 10), arrive.slice(11, 16)]
+  const [dDate, dTime] = [depart.slice(0, 10), depart.slice(11, 16)]
+  const bad = !aDate || !dDate || dDate < aDate || (dDate === aDate && aTime && dTime && dTime < aTime)
+  const keep = new Set(aDate && dDate && !bad ? datesBetween(aDate, dDate) : [])
+  const lost = bad ? 0 : trip.days.filter((d) => !keep.has(d.date)).reduce((n, d) => n + d.stops.length, 0)
+  const save = () => {
+    updateTrip(trip.id, (t) => ({ ...t, start: aDate, end: dDate, arriveTime: aTime || undefined, departTime: dTime || undefined, ...syncDays({ ...t, start: aDate, end: dDate }) }))
+    onClose()
+  }
+  return (
+    <Sheet title="Llegada y salida" onClose={onClose}>
+      <div className="space-y-4">
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="🛬 Fecha de llegada">
+            <input type="date" className={inputClass} value={aDate} onChange={(e) => setArrive(`${e.target.value}T${aTime}`)} />
+          </Field>
+          <Field label="Hora">
+            <input type="time" className={inputClass} value={aTime} onChange={(e) => setArrive(`${aDate}T${e.target.value}`)} />
+          </Field>
+          <Field label="🛫 Fecha de salida">
+            <input type="date" className={inputClass} value={dDate} min={aDate} onChange={(e) => setDepart(`${e.target.value}T${dTime}`)} />
+          </Field>
+          <Field label="Hora">
+            <input type="time" className={inputClass} value={dTime} onChange={(e) => setDepart(`${dDate}T${e.target.value}`)} />
+          </Field>
+        </div>
+        {bad && <p className="text-sm text-red-700">La salida tiene que ser después de la llegada.</p>}
+        {!bad && keep.size > 0 && (
+          <p className="text-sm text-slate-600">
+            {keep.size} {keep.size === 1 ? 'día' : 'días'}.{' '}
+            {lost > 0 && <b className="text-amber-800">{lost} {lost === 1 ? 'lugar queda' : 'lugares quedan'} fuera de las fechas y pasan a Ideas.</b>}
+          </p>
+        )}
+        <Button className="w-full" disabled={!!bad} onClick={save}>
+          Guardar
+        </Button>
+      </div>
+    </Sheet>
+  )
+}
+
 function StopRow({ s, n, color, prev, onOpen, onUp, onDown }: { s: Stop; n: number; color: string; prev?: { name: string; lat: number; lon: number; home?: boolean }; onOpen: () => void; onUp?: () => void; onDown?: () => void }) {
   const d = prev ? km(prev, s.place) : null
   return (
@@ -169,6 +214,7 @@ export default function Itinerary({ trip }: { trip: Trip }) {
   const [editing, setEditing] = useState<Loc | null>(null)
   const [adding, setAdding] = useState<number | null>(null)
   const [renaming, setRenaming] = useState<number | null>(null)
+  const [dates, setDates] = useState(false)
   const swap = (day: number, i: number, j: number) =>
     updateTrip(trip.id, (t) => {
       const l = listOf(t, day)
@@ -178,6 +224,19 @@ export default function Itinerary({ trip }: { trip: Trip }) {
 
   return (
     <div className="space-y-4">
+      <button onClick={() => setDates(true)} className="flex w-full items-center gap-3 rounded-2xl bg-panel px-4 py-3 text-left active:bg-slate-50">
+        <span className="min-w-0 flex-1 text-sm">
+          <span className="block">
+            🛬 Llegada: <b>{fmtDay(trip.start)}</b>
+            {trip.arriveTime ? ` · ${trip.arriveTime}` : ''}
+          </span>
+          <span className="block">
+            🛫 Salida: <b>{fmtDay(trip.end)}</b>
+            {trip.departTime ? ` · ${trip.departTime}` : ''}
+          </span>
+        </span>
+        <span className="text-sm font-semibold text-accent">Cambiar</span>
+      </button>
       {trip.notes && <p className="rounded-2xl bg-panel px-4 py-3 text-sm text-slate-600">📝 {trip.notes}</p>}
       {trip.days.map((d, di) => {
         const color = DAY_COLORS[di % DAY_COLORS.length]
@@ -207,6 +266,7 @@ export default function Itinerary({ trip }: { trip: Trip }) {
                 </button>
               )}
             </div>
+            {di === 0 && trip.arriveTime && <p className="mb-2 text-sm text-slate-600">🛬 Llegas a las <b>{trip.arriveTime}</b></p>}
             {d.stops.length === 0 && <p className="mb-2 text-sm text-slate-400">Día libre. Agrega lugares o arrástralos desde Ideas.</p>}
             {d.stops.map((s, i) => (
               <StopRow
@@ -220,6 +280,7 @@ export default function Itinerary({ trip }: { trip: Trip }) {
                 onDown={i < d.stops.length - 1 ? () => swap(di, i, i + 1) : undefined}
               />
             ))}
+            {di === trip.days.length - 1 && trip.departTime && <p className="mt-2 text-sm text-slate-600">🛫 Sales a las <b>{trip.departTime}</b></p>}
             <div className="mt-3 flex gap-2">
               <Button size="sm" variant="soft" onClick={() => setAdding(di)}>
                 + Lugar
@@ -260,6 +321,7 @@ export default function Itinerary({ trip }: { trip: Trip }) {
         )}
       </section>
 
+      {dates && <DatesSheet trip={trip} onClose={() => setDates(false)} />}
       {editing && <StopEditor trip={trip} loc={editing} onClose={() => setEditing(null)} />}
       {adding !== null && <AddPlaceSheet trip={trip} day={adding} onClose={() => setAdding(null)} />}
     </div>
