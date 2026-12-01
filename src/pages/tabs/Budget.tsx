@@ -41,7 +41,12 @@ function ExpenseForm({ trip, initial, onClose }: { trip: Trip; initial?: Expense
         <Field label="Categoría">
           <div className="flex flex-wrap gap-1.5">
             {EXPENSE_CATS.map((c) => (
-              <button key={c} type="button" onClick={() => setE({ ...e, cat: c })} className={`rounded-full px-3 py-1.5 text-sm ${e.cat === c ? 'bg-accent text-white' : 'bg-panel'}`}>
+              <button
+                key={c}
+                type="button"
+                onClick={() => setE({ ...e, cat: c })}
+                className={`rounded-full px-3 py-1.5 text-sm ${e.cat === c ? 'bg-accent text-white' : 'bg-panel'}`}
+              >
                 {CAT_LABEL[c]}
               </button>
             ))}

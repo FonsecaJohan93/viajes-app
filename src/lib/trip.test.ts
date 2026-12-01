@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { balances, datesBetween, syncDays } from './trip.ts'
+import { balances, dayPlaces, datesBetween, syncDays } from './trip.ts'
 import { km } from './geo.ts'
 import { cleanTrip } from './clean.ts'
 import { SAMPLE_TRIPS } from './seed.ts'
@@ -11,7 +11,15 @@ test('datesBetween incluye ida y regreso', () => {
 
 test('syncDays manda a ideas las paradas de días que salen', () => {
   const stop = { id: 'a', place: { name: 'X', lat: 1, lon: 1 } }
-  const r = syncDays({ start: '2027-01-01', end: '2027-01-01', days: [{ date: '2027-01-01', stops: [] }, { date: '2027-01-02', stops: [stop] }], ideas: [] })
+  const r = syncDays({
+    start: '2027-01-01',
+    end: '2027-01-01',
+    days: [
+      { date: '2027-01-01', stops: [] },
+      { date: '2027-01-02', stops: [stop] },
+    ],
+    ideas: [],
+  })
   assert.equal(r.days.length, 1)
   assert.deepEqual(r.ideas, [stop])
 })
@@ -19,16 +27,52 @@ test('syncDays manda a ideas las paradas de días que salen', () => {
 test('syncDays: al mover el viaje a otras fechas, cada día conserva sus lugares', () => {
   const a = { id: 'a', place: { name: 'A', lat: 1, lon: 1 } }
   const b = { id: 'b', place: { name: 'B', lat: 1, lon: 1 } }
-  const r = syncDays({ start: '2027-02-10', end: '2027-02-11', days: [{ date: '2027-01-04', title: 'Llegada', stops: [a] }, { date: '2027-01-05', stops: [b] }], ideas: [] })
-  assert.deepEqual(r.days.map((d) => [d.date, d.title, d.stops.map((s) => s.id)]), [['2027-02-10', 'Llegada', ['a']], ['2027-02-11', undefined, ['b']]])
+  const r = syncDays({
+    start: '2027-02-10',
+    end: '2027-02-11',
+    days: [
+      { date: '2027-01-04', title: 'Llegada', stops: [a] },
+      { date: '2027-01-05', stops: [b] },
+    ],
+    ideas: [],
+  })
+  assert.deepEqual(
+    r.days.map((d) => [d.date, d.title, d.stops.map((s) => s.id)]),
+    [
+      ['2027-02-10', 'Llegada', ['a']],
+      ['2027-02-11', undefined, ['b']],
+    ],
+  )
   assert.equal(r.ideas.length, 0)
 })
 
 test('cleanTrip conserva la votación de una franja y quita votos repetidos', () => {
   const t = JSON.parse(JSON.stringify(SAMPLE_TRIPS[0]))
-  t.days[0].blocks = [{ id: 'b', title: 'Por decidir', from: '14:00', to: '16:00', options: [{ id: 'o', title: 'Termales', by: 'ana', votes: ['ana', 'ana', 'johan'] }, { title: '' }] }]
+  t.days[0].blocks = [
+    { id: 'b', title: 'Por decidir', from: '14:00', to: '16:00', options: [{ id: 'o', title: 'Termales', by: 'ana', votes: ['ana', 'ana', 'johan'] }, { title: '' }] },
+  ]
   const c = cleanTrip(t)!
   assert.deepEqual(c.days[0].blocks![0].options, [{ id: 'o', title: 'Termales', by: 'ana', votes: ['ana', 'johan'] }])
+})
+
+test('dayPlaces: una franja con lugar entra en orden por hora; sin lugar no cuenta', () => {
+  const st = (id: string, time?: string) => ({ id, time, place: { name: id, lat: 1, lon: 1 } })
+  const day = {
+    date: '2027-01-01',
+    stops: [st('museo', '10:00'), st('parque', '15:00'), st('mirador')],
+    blocks: [
+      { id: 'a', title: 'Almuerzo', from: '12:00', place: { name: 'restaurante', lat: 1, lon: 1 } },
+      { id: 'd', title: 'Desayuno', from: '08:00', place: { name: 'café', lat: 1, lon: 1 } },
+      { id: 's', title: 'Siesta', from: '16:00' },
+      { id: 'c', title: 'Cena', from: '20:00', place: { name: 'cena', lat: 1, lon: 1 } },
+    ],
+  }
+  assert.deepEqual(
+    dayPlaces(day).map((p) => p.name),
+    ['café', 'museo', 'restaurante', 'parque', 'mirador', 'cena'],
+  )
+  const c = cleanTrip({ ...JSON.parse(JSON.stringify(SAMPLE_TRIPS[0])), days: [day] })!
+  assert.equal(c.days[0].blocks![0].place?.name, 'restaurante')
 })
 
 test('km Manizales–Cali ≈ 180 km', () => {
@@ -47,6 +91,9 @@ test('los 4 viajes de prueba pasan la validación y tienen un plan por día', ()
     const c = cleanTrip(JSON.parse(JSON.stringify(t)))
     assert.ok(c, t.name)
     assert.equal(c.days.length, datesBetween(t.start, t.end).length)
-    assert.ok(c.days.every((d) => d.stops.length > 0), t.name)
+    assert.ok(
+      c.days.every((d) => d.stops.length > 0),
+      t.name,
+    )
   }
 })

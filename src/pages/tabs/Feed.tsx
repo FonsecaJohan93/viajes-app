@@ -31,7 +31,10 @@ function Post({ tripId, s, n, color, sub, prev, onEdit }: { tripId: string; s: S
   return (
     <article className="overflow-hidden rounded-3xl bg-panel">
       <header className="flex items-center gap-3 px-4 py-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white ring-2 ring-white ring-offset-2" style={{ background: color, ['--tw-ring-offset-color' as string]: color }}>
+        <span
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white ring-2 ring-white ring-offset-2"
+          style={{ background: color, ['--tw-ring-offset-color' as string]: color }}
+        >
           {n ?? '💡'}
         </span>
         <div className="min-w-0 flex-1">
@@ -44,7 +47,10 @@ function Post({ tripId, s, n, color, sub, prev, onEdit }: { tripId: string; s: S
         {photo ? (
           <img src={photo} alt={s.place.name} loading="lazy" className="aspect-[4/5] w-full object-cover" onError={() => setBroken(true)} />
         ) : (
-          <div className="flex aspect-[4/5] w-full flex-col items-center justify-center gap-2 px-8 text-center text-white" style={{ background: `linear-gradient(160deg, ${color}, ${color}99 60%, #0f172a)` }}>
+          <div
+            className="flex aspect-[4/5] w-full flex-col items-center justify-center gap-2 px-8 text-center text-white"
+            style={{ background: `linear-gradient(160deg, ${color}, ${color}99 60%, #0f172a)` }}
+          >
             <span className="text-5xl">📍</span>
             <span className="text-xl font-bold leading-tight">{s.place.name}</span>
             {s.place.kind && <span className="text-sm opacity-80 first-letter:uppercase">{s.place.kind}</span>}
@@ -67,7 +73,11 @@ function Post({ tripId, s, n, color, sub, prev, onEdit }: { tripId: string; s: S
               {state === 'busy' ? 'Buscando…' : '📷 Buscar foto'}
             </button>
           ))}
-        {prev && <span className="ml-auto text-xs text-slate-500">{fmtKm(km(prev.place, s.place))} desde {prev.place.name.split(' ').slice(0, 3).join(' ')}</span>}
+        {prev && (
+          <span className="ml-auto text-xs text-slate-500">
+            {fmtKm(km(prev.place, s.place))} desde {prev.place.name.split(' ').slice(0, 3).join(' ')}
+          </span>
+        )}
       </div>
 
       <div className="space-y-1 px-4 pb-4 pt-2 text-sm">
@@ -96,28 +106,31 @@ export default function Feed({ trip }: { trip: Trip }) {
     <div className="space-y-4">
       <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
         {/* "historias": un círculo por día */}
-        {[['all', 'Todo', '#0f172a'] as const, ...trip.days.map((_d, i) => [i, `Día ${i + 1}`, DAY_COLORS[i % DAY_COLORS.length]] as const), ['ideas', 'Ideas', IDEA_COLOR] as const].map(
-          ([k, label, color]) => {
-            const on = filter === k
-            const cover = typeof k === 'number' ? trip.days[k].stops.find((s) => s.place.photo)?.place.photo : k === 'ideas' ? trip.ideas.find((s) => s.place.photo)?.place.photo : undefined
-            return (
-              <button key={String(k)} onClick={() => setFilter(k)} className="flex w-16 shrink-0 flex-col items-center gap-1">
-                <span className="rounded-full p-[3px]" style={{ background: on ? color : '#e2e8f0' }}>
-                  <span className="block rounded-full bg-white p-[2px]">
-                    {cover ? (
-                      <img src={cover} alt="" className="h-12 w-12 rounded-full object-cover" />
-                    ) : (
-                      <span className="flex h-12 w-12 items-center justify-center rounded-full text-sm font-bold text-white" style={{ background: color }}>
-                        {typeof k === 'number' ? k + 1 : k === 'ideas' ? '💡' : '✦'}
-                      </span>
-                    )}
-                  </span>
+        {[
+          ['all', 'Todo', '#0f172a'] as const,
+          ...trip.days.map((_d, i) => [i, `Día ${i + 1}`, DAY_COLORS[i % DAY_COLORS.length]] as const),
+          ['ideas', 'Ideas', IDEA_COLOR] as const,
+        ].map(([k, label, color]) => {
+          const on = filter === k
+          const cover =
+            typeof k === 'number' ? trip.days[k].stops.find((s) => s.place.photo)?.place.photo : k === 'ideas' ? trip.ideas.find((s) => s.place.photo)?.place.photo : undefined
+          return (
+            <button key={String(k)} onClick={() => setFilter(k)} className="flex w-16 shrink-0 flex-col items-center gap-1">
+              <span className="rounded-full p-[3px]" style={{ background: on ? color : '#e2e8f0' }}>
+                <span className="block rounded-full bg-white p-[2px]">
+                  {cover ? (
+                    <img src={cover} alt="" className="h-12 w-12 rounded-full object-cover" />
+                  ) : (
+                    <span className="flex h-12 w-12 items-center justify-center rounded-full text-sm font-bold text-white" style={{ background: color }}>
+                      {typeof k === 'number' ? k + 1 : k === 'ideas' ? '💡' : '✦'}
+                    </span>
+                  )}
                 </span>
-                <span className={`text-xs ${on ? 'font-semibold' : 'text-slate-500'}`}>{label}</span>
-              </button>
-            )
-          },
-        )}
+              </span>
+              <span className={`text-xs ${on ? 'font-semibold' : 'text-slate-500'}`}>{label}</span>
+            </button>
+          )
+        })}
       </div>
 
       {missing > 0 && (
@@ -153,6 +166,7 @@ export default function Feed({ trip }: { trip: Trip }) {
                   <span key={b.id} className="shrink-0 rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">
                     {b.icon} {b.from}
                     {b.to ? `–${b.to}` : ''} {b.title}
+                    {b.place && b.place.name !== b.title ? ` · 📍 ${b.place.name}` : ''}
                   </span>
                 ))}
               </div>

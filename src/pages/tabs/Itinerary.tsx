@@ -3,9 +3,9 @@ import { BLOCK_PRESETS, type Block, type Place, type Stop, type Trip } from '../
 import { updateTrip, useStore } from '../../lib/store'
 import * as api from '../../lib/api'
 import { VoteSheet, findBlock, leader } from './Vote'
-import { datesBetween, fmtDay, syncDays, uid } from '../../lib/trip'
+import { dayItems, dayPlaces, datesBetween, fmtDay, syncDays, uid } from '../../lib/trip'
 import { fmtKm, km, mapsPlaceUrl, mapsRouteUrl, travelHint } from '../../lib/geo'
-import PlaceSearch from '../../components/PlaceSearch'
+import PlaceSearch, { PlaceCard } from '../../components/PlaceSearch'
 import { DAY_COLORS } from '../../components/TripMap'
 import { Button, Empty, Field, inputClass, Sheet } from '../../components/ui'
 
@@ -188,10 +188,11 @@ function DatesSheet({ trip, onClose }: { trip: Trip; onClose: () => void }) {
   )
 }
 
-/** Franja de horario sin lugar (desayuno, parchar…): nueva o editando una existente. */
+/** Franja de horario (desayuno, parchar…), con lugar opcional: nueva o editando una existente. */
 function BlockSheet({ trip, day, block, onClose, onVote }: { trip: Trip; day: number; block?: Block; onClose: () => void; onVote: (id: string) => void }) {
   const [b, setB] = useState<Block>(block ?? { id: uid(), title: '', icon: '☕', from: '09:00', to: '10:00' })
   const [toDay, setToDay] = useState(day)
+  const [searching, setSearching] = useState(false)
   const bad = !b.title.trim() || !b.from || (!!b.to && b.to <= b.from)
   const save = (vote = false) => {
     updateTrip(trip.id, (t) => {
@@ -235,6 +236,38 @@ function BlockSheet({ trip, day, block, onClose, onVote }: { trip: Trip; day: nu
           </Field>
         </div>
         {b.to && b.from && b.to <= b.from && <p className="text-sm text-red-700">"Hasta" tiene que ser después de "Desde".</p>}
+        <Field label="Lugar (opcional)" hint="Si le pones un lugar, cuenta en las distancias del día y sale en el mapa.">
+          {b.place ? (
+            <PlaceCard p={b.place} from={trip.destination}>
+              <Button size="sm" variant="ghost" onClick={() => setSearching(true)}>
+                Cambiar
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setB({ ...b, place: undefined })}>
+                Quitar lugar
+              </Button>
+            </PlaceCard>
+          ) : !searching ? (
+            <Button size="sm" variant="soft" onClick={() => setSearching(true)}>
+              📍 Buscar el lugar
+            </Button>
+          ) : null}
+          {searching && (
+            <div className="mt-2 space-y-2">
+              <PlaceSearch
+                near={trip.destination}
+                autoFocus
+                placeholder="Restaurante, hotel, café…"
+                onPick={(p) => {
+                  setB({ ...b, place: p, title: b.title.trim() ? b.title : p.name })
+                  setSearching(false)
+                }}
+              />
+              <Button size="sm" variant="ghost" onClick={() => setSearching(false)}>
+                Cancelar
+              </Button>
+            </div>
+          )}
+        </Field>
         <Field label="Día">
           <select className={inputClass} value={toDay} onChange={(e) => setToDay(Number(e.target.value))}>
             {trip.days.map((d, i) => (
@@ -262,54 +295,51 @@ function BlockSheet({ trip, day, block, onClose, onVote }: { trip: Trip; day: nu
   )
 }
 
-function BlockRow({ b, onOpen }: { b: Block; onOpen: () => void }) {
+type From = { name: string; lat: number; lon: number; home?: boolean }
+
+/** Línea punteada con la distancia desde el lugar anterior. */
+function Leg({ from, to, color }: { from?: From; to: { lat: number; lon: number }; color: string }) {
+  if (!from) return null
+  const d = km(from, to)
   return (
-    <button onClick={onOpen} className="my-1.5 flex w-full items-center gap-3 rounded-xl bg-slate-100 px-2 py-2 text-left text-sm active:bg-slate-200">
-      <span className="flex h-7 w-7 shrink-0 items-center justify-center text-base">{b.icon ?? '⏳'}</span>
-      <span className="font-medium text-slate-500">
-        {b.from}
-        {b.to ? `–${b.to}` : ''}
-      </span>
-      <span className="min-w-0 flex-1 text-slate-700">
-        <span className="block truncate">{b.title}</span>
-        {b.options?.length ? (
-          <span className="block truncate text-xs text-violet-700">
-            🗳️ {b.options.length} {b.options.length === 1 ? 'plan' : 'planes'}
-            {leader(b) ? ` · va ganando ${leader(b)!.title}` : ' · sin votos'}
-          </span>
-        ) : null}
-      </span>
-      {b.options?.length ? <span className="shrink-0 rounded-full bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-700">Votar</span> : null}
-    </button>
+    <div className="ml-[13px] border-l-2 border-dashed py-1 pl-5 text-xs text-slate-500" style={{ borderColor: `${color}55` }}>
+      {from.home ? `🏠 desde tu origen · ` : ''}
+      {fmtKm(d)} · {travelHint(d)}
+    </div>
   )
 }
 
-function StopRow({
-  s,
-  n,
-  color,
-  prev,
-  onOpen,
-  onUp,
-  onDown,
-}: {
-  s: Stop
-  n: number
-  color: string
-  prev?: { name: string; lat: number; lon: number; home?: boolean }
-  onOpen: () => void
-  onUp?: () => void
-  onDown?: () => void
-}) {
-  const d = prev ? km(prev, s.place) : null
+function BlockRow({ b, prev, color, onOpen }: { b: Block; prev?: From; color: string; onOpen: () => void }) {
   return (
     <>
-      {d !== null && (
-        <div className="ml-[13px] border-l-2 border-dashed py-1 pl-5 text-xs text-slate-500" style={{ borderColor: `${color}55` }}>
-          {prev!.home ? `🏠 desde tu origen · ` : ''}
-          {fmtKm(d)} · {travelHint(d)}
-        </div>
-      )}
+      {b.place && <Leg from={prev} to={b.place} color={color} />}
+      <button onClick={onOpen} className="my-1.5 flex w-full items-center gap-3 rounded-xl bg-slate-100 px-2 py-2 text-left text-sm active:bg-slate-200">
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center text-base">{b.icon ?? '⏳'}</span>
+        <span className="font-medium text-slate-500">
+          {b.from}
+          {b.to ? `–${b.to}` : ''}
+        </span>
+        <span className="min-w-0 flex-1 text-slate-700">
+          <span className="block truncate">{b.title}</span>
+          {b.place && b.place.name !== b.title && <span className="block truncate text-xs text-slate-500">📍 {b.place.name}</span>}
+          {b.options?.length ? (
+            <span className="block truncate text-xs text-violet-700">
+              🗳️ {b.options.length} {b.options.length === 1 ? 'plan' : 'planes'}
+              {leader(b) ? ` · va ganando ${leader(b)!.title}` : ' · sin votos'}
+            </span>
+          ) : null}
+        </span>
+        {b.options?.length ? <span className="shrink-0 rounded-full bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-700">Votar</span> : null}
+        {!b.options?.length && b.place && <span className="shrink-0 text-xs">📍</span>}
+      </button>
+    </>
+  )
+}
+
+function StopRow({ s, n, color, prev, onOpen, onUp, onDown }: { s: Stop; n: number; color: string; prev?: From; onOpen: () => void; onUp?: () => void; onDown?: () => void }) {
+  return (
+    <>
+      <Leg from={prev} to={s.place} color={color} />
       <div className="flex items-start gap-3">
         <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" style={{ background: color }}>
           {n}
@@ -408,7 +438,9 @@ export default function Itinerary({ trip }: { trip: Trip }) {
       {trip.notes && <p className="rounded-2xl bg-panel px-4 py-3 text-sm text-slate-600">📝 {trip.notes}</p>}
       {trip.days.map((d, di) => {
         const color = DAY_COLORS[di % DAY_COLORS.length]
-        const route = mapsRouteUrl(d.stops.map((s) => s.place))
+        const route = mapsRouteUrl(dayPlaces(d))
+        // lugar anterior con coordenadas (parada o franja con lugar) para medir distancias
+        let last: From | undefined = di === 0 && home ? { ...home, home: true } : undefined
         return (
           <section key={d.date} className="rounded-2xl bg-panel p-4">
             <div className="mb-3 flex items-baseline gap-2">
@@ -440,30 +472,27 @@ export default function Itinerary({ trip }: { trip: Trip }) {
               </p>
             )}
             {d.stops.length === 0 && !d.blocks?.length && <p className="mb-2 text-sm text-slate-400">Día libre. Agrega lugares o franjas de horario.</p>}
-            {d.stops.map((s, i) => (
-              <div key={s.id}>
-                {/* franjas que empiezan antes de este lugar (si tiene hora) */}
-                {s.time &&
-                  (d.blocks ?? [])
-                    .filter((b) => b.from <= s.time! && !d.stops.slice(0, i).some((p) => p.time && b.from <= p.time))
-                    .map((b) => <BlockRow key={b.id} b={b} onOpen={() => openBlock(di, b)} />)}
+            {dayItems(d).map((x) => {
+              const prev = last
+              if (x.kind === 'block') {
+                if (x.b.place) last = x.b.place
+                return <BlockRow key={x.b.id} b={x.b} prev={prev} color={color} onOpen={() => openBlock(di, x.b)} />
+              }
+              const { s, i } = x
+              last = s.place
+              return (
                 <StopRow
                   key={s.id}
                   s={s}
                   n={i + 1}
                   color={color}
-                  prev={i > 0 ? d.stops[i - 1].place : di === 0 && home ? { ...home, home: true } : undefined}
+                  prev={prev}
                   onOpen={() => setEditing({ day: di, i })}
                   onUp={i > 0 ? () => swap(di, i, i - 1) : undefined}
                   onDown={i < d.stops.length - 1 ? () => swap(di, i, i + 1) : undefined}
                 />
-              </div>
-            ))}
-            {(d.blocks ?? [])
-              .filter((b) => !d.stops.some((p) => p.time && b.from <= p.time))
-              .map((b) => (
-                <BlockRow key={b.id} b={b} onOpen={() => openBlock(di, b)} />
-              ))}
+              )
+            })}
             {di === trip.days.length - 1 && trip.departTime && (
               <p className="mt-2 text-sm text-slate-600">
                 🛫 Sales a las <b>{trip.departTime}</b>

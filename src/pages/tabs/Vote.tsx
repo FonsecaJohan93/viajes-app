@@ -77,32 +77,24 @@ export function VoteSheet({ trip, blockId, onEdit, onClose }: { trip: Trip; bloc
       }),
     )
 
-  const removeOption = (o: VoteOption) => updateTrip(trip.id, editBlock(blockId, (b) => (b.options = b.options?.filter((y) => y.id !== o.id))))
+  const removeOption = (o: VoteOption) =>
+    updateTrip(
+      trip.id,
+      editBlock(blockId, (b) => (b.options = b.options?.filter((y) => y.id !== o.id))),
+    )
 
   const decide = (o: VoteOption) => {
     const msg = o.place
-      ? `¿Definir "${o.title}"? Se agrega al día ${day + 1} a las ${block.from} y la votación se cierra.`
+      ? `¿Definir "${o.title}"? La franja queda en ese lugar (cuenta en distancias y mapa) y la votación se cierra.`
       : `¿Definir "${o.title}"? La franja queda con ese plan y la votación se cierra.`
     if (!confirm(msg)) return
     updateTrip(trip.id, (t) => {
       const h = findBlock(t, blockId)
       if (!h) return t
-      const d = t.days[h.day]
-      const n = o.votes.length
-      if (o.place) {
-        d.blocks = d.blocks!.filter((b) => b.id !== blockId)
-        d.stops.push({
-          id: uid(),
-          place: o.place,
-          time: h.block.from,
-          notes: `🗳️ Elegido por votación (${n} ${n === 1 ? 'voto' : 'votos'})${h.block.to ? ` · hasta las ${h.block.to}` : ''}`,
-        })
-        d.stops.sort((a, b) => (a.time ?? '99').localeCompare(b.time ?? '99'))
-      } else {
-        h.block.title = o.title
-        if (h.block.icon === '🗳️') h.block.icon = '✅'
-        h.block.options = undefined
-      }
+      h.block.title = o.title
+      if (o.place) h.block.place = o.place
+      if (h.block.icon === '🗳️') h.block.icon = '✅'
+      h.block.options = undefined
       return t
     })
     onClose()
@@ -126,7 +118,9 @@ export function VoteSheet({ trip, blockId, onEdit, onClose }: { trip: Trip; bloc
           </button>
         </div>
 
-        {options.length === 0 && <p className="rounded-xl bg-slate-100 px-3 py-3 text-sm text-slate-600">Aún no hay planes. Propón el primero y comparte el viaje para que los demás voten.</p>}
+        {options.length === 0 && (
+          <p className="rounded-xl bg-slate-100 px-3 py-3 text-sm text-slate-600">Aún no hay planes. Propón el primero y comparte el viaje para que los demás voten.</p>
+        )}
 
         <ul className="space-y-2">
           {options.map((o) => {
@@ -136,7 +130,9 @@ export function VoteSheet({ trip, blockId, onEdit, onClose }: { trip: Trip; bloc
             return (
               <li key={o.id} className={`rounded-2xl p-3 ${win ? 'bg-emerald-50 ring-2 ring-emerald-300' : 'bg-panel'}`}>
                 <div className="flex items-start gap-3">
-                  {o.place?.photo && <img src={o.place.photo} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" onError={(e) => (e.currentTarget.style.display = 'none')} />}
+                  {o.place?.photo && (
+                    <img src={o.place.photo} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" onError={(e) => (e.currentTarget.style.display = 'none')} />
+                  )}
                   <div className="min-w-0 flex-1">
                     <div className="font-semibold leading-tight">
                       {win && <span className="mr-1">🏆</span>}
@@ -210,9 +206,7 @@ export function VoteSheet({ trip, blockId, onEdit, onClose }: { trip: Trip; bloc
         )}
 
         {options.length > 0 && (
-          <p className="text-xs text-slate-500">
-            {pending.length === 0 ? 'Ya votaron todos.' : `Falta votar: ${pending.map(name).join(', ')}.`} Puedes votar por varios planes.
-          </p>
+          <p className="text-xs text-slate-500">{pending.length === 0 ? 'Ya votaron todos.' : `Falta votar: ${pending.map(name).join(', ')}.`} Puedes votar por varios planes.</p>
         )}
 
         {lead && (

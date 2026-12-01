@@ -43,6 +43,8 @@ export interface Block {
   /** "HH:MM" */
   from: string
   to?: string
+  /** lugar opcional (restaurante del desayuno…): cuenta en distancias y en el mapa */
+  place?: Place
   options?: VoteOption[]
 }
 

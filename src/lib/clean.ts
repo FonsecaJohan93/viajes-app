@@ -8,7 +8,12 @@ const date = (v: unknown): string | undefined => (typeof v === 'string' && /^\d{
 const hhmm = (v: unknown): string | undefined => (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : undefined)
 const id = (v: unknown) => str(v, 40) ?? Math.random().toString(36).slice(2, 10)
 const arr = <T>(v: unknown, f: (x: unknown) => T | null, max = 300): T[] =>
-  Array.isArray(v) ? v.slice(0, max).map(f).filter((x): x is T => x !== null) : []
+  Array.isArray(v)
+    ? v
+        .slice(0, max)
+        .map(f)
+        .filter((x): x is T => x !== null)
+    : []
 const strip = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T
 
 export function cleanPlace(v: unknown): Place | null {
@@ -47,7 +52,7 @@ function cleanBlock(v: unknown): Block | null {
   const from = hhmm(b?.from)
   if (!b || !title || !from) return null
   const options = arr(b.options, cleanOption, 20)
-  return strip({ id: id(b.id), title, icon: str(b.icon, 8), from, to: hhmm(b.to), options: options.length ? options : undefined })
+  return strip({ id: id(b.id), title, icon: str(b.icon, 8), from, to: hhmm(b.to), place: cleanPlace(b.place) ?? undefined, options: options.length ? options : undefined })
 }
 
 function cleanStop(v: unknown): Stop | null {

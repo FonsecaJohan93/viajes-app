@@ -42,7 +42,12 @@ function ResForm({ trip, initial, onClose }: { trip: Trip; initial?: Reservation
           ))}
         </div>
         <Field label="Nombre">
-          <input className={inputClass} value={r.title} onChange={(e) => setR({ ...r, title: e.target.value })} placeholder={r.type === 'vuelo' ? 'AV 9312 Bogotá → Cali' : 'Hotel…'} />
+          <input
+            className={inputClass}
+            value={r.title}
+            onChange={(e) => setR({ ...r, title: e.target.value })}
+            placeholder={r.type === 'vuelo' ? 'AV 9312 Bogotá → Cali' : 'Hotel…'}
+          />
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label={r.type === 'hotel' ? 'Entrada' : 'Sale / empieza'}>
@@ -83,7 +88,12 @@ function ResForm({ trip, initial, onClose }: { trip: Trip; initial?: Reservation
           )}
         </div>
         <Field label="Notas">
-          <textarea className={`${inputClass} min-h-20`} value={r.notes ?? ''} onChange={(e) => setR({ ...r, notes: e.target.value || undefined })} placeholder="Equipaje, check-in, teléfono…" />
+          <textarea
+            className={`${inputClass} min-h-20`}
+            value={r.notes ?? ''}
+            onChange={(e) => setR({ ...r, notes: e.target.value || undefined })}
+            placeholder="Equipaje, check-in, teléfono…"
+          />
         </Field>
         <div className="flex gap-2">
           {initial && (

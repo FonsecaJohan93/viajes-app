@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import type { Place, Trip } from '../../types'
 import { useStore } from '../../lib/store'
 import * as api from '../../lib/api'
-import { fmtDay } from '../../lib/trip'
+import { dayItems, dayPlaces, fmtDay } from '../../lib/trip'
 import { fmtKm, km } from '../../lib/geo'
 import TripMap, { DAY_COLORS, type Pin } from '../../components/TripMap'
 import { Button, Field, inputClass, Sheet } from '../../components/ui'
@@ -60,9 +60,12 @@ export default function MapTab({ trip }: { trip: Trip }) {
     const out: Pin[] = []
     trip.days.forEach((d, di) => {
       if (day !== 'all' && day !== di) return
-      d.stops.forEach((s, i) =>
-        out.push({ ...s.place, label: `Día ${di + 1} · ${i + 1}. ${s.place.name}`, text: String(i + 1), color: DAY_COLORS[di % DAY_COLORS.length], group: `d${di}` }),
-      )
+      const color = DAY_COLORS[di % DAY_COLORS.length]
+      // en el orden del día (franjas con lugar entre las paradas) para que la línea siga el recorrido
+      dayItems(d).forEach((x) => {
+        if (x.kind === 'stop') out.push({ ...x.s.place, label: `Día ${di + 1} · ${x.i + 1}. ${x.s.place.name}`, text: String(x.i + 1), color, group: `d${di}` })
+        else if (x.b.place) out.push({ ...x.b.place, label: `Día ${di + 1} · ${x.b.from} ${x.b.icon ?? ''} ${x.b.title}`, text: x.b.icon ?? '⏳', color, group: `d${di}` })
+      })
     })
     if (ideas) trip.ideas.forEach((s) => out.push({ ...s.place, label: `💡 ${s.place.name}`, text: '•', color: '#94a3b8' }))
     if (showHome && home) out.push({ ...home, label: `🏠 ${home.name}`, text: '⌂', color: '#0f172a' })
@@ -71,7 +74,7 @@ export default function MapTab({ trip }: { trip: Trip }) {
   }, [trip, day, ideas, showHome, home, mark])
 
   // Total recorrido por día (en línea recta entre paradas)
-  const dayKm = (di: number) => trip.days[di].stops.reduce((s, st, i, a) => (i ? s + km(a[i - 1].place, st.place) : 0), 0)
+  const dayKm = (di: number) => dayPlaces(trip.days[di]).reduce((s, p, i, a) => (i ? s + km(a[i - 1], p) : 0), 0)
 
   return (
     <div className="space-y-3">
@@ -115,7 +118,7 @@ export default function MapTab({ trip }: { trip: Trip }) {
       </div>
       {day !== 'all' && (
         <p className="text-sm text-slate-600">
-          <b>{fmtDay(trip.days[day].date)}</b>: {trip.days[day].stops.length} paradas · ~{fmtKm(dayKm(day))} de recorrido (línea recta)
+          <b>{fmtDay(trip.days[day].date)}</b>: {dayPlaces(trip.days[day]).length} paradas · ~{fmtKm(dayKm(day))} de recorrido (línea recta)
         </p>
       )}
       {naming && mark && (

@@ -1,4 +1,4 @@
-import type { Day, Expense, Trip } from '../types.ts'
+import type { Block, Day, Expense, Place, Stop, Trip } from '../types.ts'
 
 /** Lógica pura de viajes: fechas, días, totales. La usan cliente y servidor. */
 
@@ -93,3 +93,22 @@ export function balances(ex: Expense[], currency: string, members: string[]): Re
   for (const e of paid) out[e.paidBy!] = (out[e.paidBy!] ?? -share) + e.amount
   return out
 }
+
+export type DayItem = { kind: 'stop'; s: Stop; i: number } | { kind: 'block'; b: Block }
+
+/** Orden del día: cada franja va antes del primer lugar con hora igual o posterior; las demás al final. */
+export function dayItems(d: Day): DayItem[] {
+  let left = [...(d.blocks ?? [])].sort((a, b) => a.from.localeCompare(b.from))
+  const out: DayItem[] = []
+  d.stops.forEach((s, i) => {
+    if (s.time) {
+      out.push(...left.filter((b) => b.from <= s.time!).map((b) => ({ kind: 'block' as const, b })))
+      left = left.filter((b) => b.from > s.time!)
+    }
+    out.push({ kind: 'stop', s, i })
+  })
+  return [...out, ...left.map((b) => ({ kind: 'block' as const, b }))]
+}
+
+/** Los lugares del día en orden (paradas + franjas con lugar), para distancias, mapa y ruta. */
+export const dayPlaces = (d: Day): Place[] => dayItems(d).flatMap((x) => (x.kind === 'stop' ? [x.s.place] : x.b.place ? [x.b.place] : []))
