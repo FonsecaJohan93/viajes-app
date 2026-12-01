@@ -35,6 +35,7 @@ export function cleanPlace(v: unknown): Place | null {
     photo: str(p.photo, 600),
     url: str(p.url, 600),
     source: (['google', 'osm', 'wiki', 'manual'] as const).find((s) => s === src),
+    noLoc: p.noLoc === true || undefined,
   })
 }
 
@@ -59,7 +60,17 @@ function cleanStop(v: unknown): Stop | null {
   const s = v as Record<string, unknown> | null
   const place = cleanPlace(s?.place)
   if (!s || !place) return null
-  return strip({ id: id(s.id), place, time: str(s.time, 5), notes: str(s.notes, 1000), done: s.done === true || undefined })
+  const link = str(s.link, 600)
+  return strip({
+    id: id(s.id),
+    place,
+    time: str(s.time, 5),
+    end: hhmm(s.end),
+    event: s.event === true || undefined,
+    link: link && /^https?:\/\//.test(link) ? link : undefined,
+    notes: str(s.notes, 1000),
+    done: s.done === true || undefined,
+  })
 }
 
 function cleanDay(v: unknown): Day | null {
@@ -128,6 +139,7 @@ export function cleanTrip(v: unknown): TripDraft | null {
     budget: num(t.budget),
     cover: str(t.cover, 600),
     notes: str(t.notes, 4000),
+    base: cleanPlace(t.base) ?? undefined,
     days: arr(t.days, cleanDay, 120),
     ideas: arr(t.ideas, cleanStop, 200),
     expenses: arr(t.expenses, cleanExpense, 1000),

@@ -42,7 +42,7 @@ function set(patch: Partial<State>) {
 }
 
 const subscribe = (l: () => void) => (listeners.add(l), () => listeners.delete(l))
-export const useStore = <T,>(sel: (s: State) => T) => useSyncExternalStore(subscribe, () => sel(state))
+export const useStore = <T>(sel: (s: State) => T) => useSyncExternalStore(subscribe, () => sel(state))
 export const useSession = () => useStore((s) => s.session)
 export const getState = () => state
 
@@ -105,7 +105,10 @@ export function updateTrip(id: string, fn: (t: Trip) => Trip) {
   pending.set(id, [...(pending.get(id) ?? []), clone])
   set({ trips: { ...state.trips, [id]: clone(cur) } })
   clearTimeout(timers.get(id))
-  timers.set(id, window.setTimeout(() => void flush(id), 500))
+  timers.set(
+    id,
+    window.setTimeout(() => void flush(id), 500),
+  )
 }
 
 async function flush(id: string) {
@@ -138,7 +141,11 @@ async function flush(id: string) {
   } finally {
     running.delete(id)
     set({ saving: false })
-    if ((pending.get(id) ?? []).length) timers.set(id, window.setTimeout(() => void flush(id), 2000))
+    if ((pending.get(id) ?? []).length)
+      timers.set(
+        id,
+        window.setTimeout(() => void flush(id), 2000),
+      )
   }
 }
 

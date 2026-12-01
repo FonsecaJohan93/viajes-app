@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { balances, dayPlaces, datesBetween, syncDays } from './trip.ts'
+import { balances, coordsFromText, dayPlaces, datesBetween, nameFromMapsUrl, syncDays } from './trip.ts'
 import { km } from './geo.ts'
 import { cleanTrip } from './clean.ts'
 import { SAMPLE_TRIPS } from './seed.ts'
@@ -73,6 +73,21 @@ test('dayPlaces: una franja con lugar entra en orden por hora; sin lugar no cuen
   )
   const c = cleanTrip({ ...JSON.parse(JSON.stringify(SAMPLE_TRIPS[0])), days: [day] })!
   assert.equal(c.days[0].blocks![0].place?.name, 'restaurante')
+})
+
+test('coordsFromText y nameFromMapsUrl leen enlaces de Google Maps', () => {
+  const long = 'https://www.google.com/maps/place/Teatro+Los+Fundadores/@5.0681,-75.5100,17z/data=!3m1!4b1!4m6!3m5!1s0x8e47!8m2!3d5.067923!4d-75.508912!16s'
+  assert.deepEqual(coordsFromText(long), { lat: 5.067923, lon: -75.508912 })
+  assert.equal(nameFromMapsUrl(long), 'Teatro Los Fundadores')
+  assert.deepEqual(coordsFromText('https://maps.google.com/?q=5.07,-75.51'), { lat: 5.07, lon: -75.51 })
+  assert.deepEqual(coordsFromText(' 5.0703, -75.5138 '), { lat: 5.0703, lon: -75.5138 })
+  assert.equal(coordsFromText('https://maps.app.goo.gl/abc123'), null)
+  assert.equal(nameFromMapsUrl('https://www.google.com/maps?q=Caf%C3%A9+de+la+esquina'), 'Café de la esquina')
+})
+
+test('dayPlaces ignora lugares sin ubicación', () => {
+  const day = { date: '2027-01-01', stops: [{ id: 'a', place: { name: 'A', lat: 1, lon: 1 } }, { id: 'b', place: { name: 'B', lat: 0, lon: 0, noLoc: true } }] }
+  assert.deepEqual(dayPlaces(day).map((p) => p.name), ['A'])
 })
 
 test('km Manizales–Cali ≈ 180 km', () => {

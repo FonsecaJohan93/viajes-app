@@ -56,15 +56,15 @@ export const SAMPLE_TRIPS: TripDraft[] = [
     end: '2027-01-08',
     currency: 'COP',
     budget: 2_500_000,
-    notes: 'Coincide con la Feria de Manizales (primera semana de enero). Llevar ropa de frío para el nevado.',
+    notes: 'Llevar ropa de frío para el nevado.',
     plan: [
       {
         title: 'Llegada y centro',
         stops: [
           ['Aeropuerto La Nubia', 5.0296, -75.4647, 'Aeropuerto', '10:00'],
           ['Catedral Basílica de Manizales', 5.0686, -75.5174, 'Iglesia', '14:00', 'Subir a la torre (mirador)'],
-          ['Plaza de Bolívar de Manizales', 5.0682, -75.5180, 'Plaza', '15:30'],
-          ['Teatro Los Fundadores', 5.0679, -75.5089, 'Teatro', '19:00', 'Revisar programación de la Feria'],
+          ['Plaza de Bolívar de Manizales', 5.0682, -75.518, 'Plaza', '15:30'],
+          ['Teatro Los Fundadores', 5.0679, -75.5089, 'Teatro', '19:00', 'Revisar programación'],
         ],
       },
       {
@@ -131,7 +131,7 @@ export const SAMPLE_TRIPS: TripDraft[] = [
         title: 'Centro y Bulevar del Río',
         stops: [
           ['Iglesia La Ermita', 3.4536, -76.5318, 'Iglesia', '09:30'],
-          ['Bulevar del Río', 3.4527, -76.5340, 'Paseo', '10:30'],
+          ['Bulevar del Río', 3.4527, -76.534, 'Paseo', '10:30'],
           ['El Gato del Río', 3.4507, -76.5434, 'Escultura', '12:00'],
           ['Museo La Tertulia', 3.4467, -76.5455, 'Museo', '14:30'],
         ],
@@ -140,13 +140,13 @@ export const SAMPLE_TRIPS: TripDraft[] = [
         title: 'Cristo Rey y Zoológico',
         stops: [
           ['Zoológico de Cali', 3.4472, -76.5568, 'Zoológico', '09:00'],
-          ['Cristo Rey', 3.4359, -76.5650, 'Mirador', '15:30'],
+          ['Cristo Rey', 3.4359, -76.565, 'Mirador', '15:30'],
         ],
       },
       {
         title: 'Feria: desfiles y salsa',
         stops: [
-          ['Autopista Sur Oriental (desfiles de la Feria)', 3.4139, -76.5220, 'Evento', '14:00', 'Comprar boletas de gradería'],
+          ['Autopista Sur Oriental (desfiles de la Feria)', 3.4139, -76.522, 'Evento', '14:00', 'Comprar boletas de gradería'],
           ['Tin Tin Deo', 3.4255, -76.5425, 'Salsoteca', '21:00'],
         ],
       },
@@ -203,7 +203,7 @@ export const SAMPLE_TRIPS: TripDraft[] = [
         stops: [
           ['Museo Nacional de Antropología', 19.426, -99.1863, 'Museo', '09:30', 'Mínimo 3 horas'],
           ['Castillo de Chapultepec', 19.4204, -99.1819, 'Castillo y museo', '14:00'],
-          ['Parque México (Condesa)', 19.4120, -99.1695, 'Parque', '18:00', 'Cena en Condesa/Roma'],
+          ['Parque México (Condesa)', 19.412, -99.1695, 'Parque', '18:00', 'Cena en Condesa/Roma'],
         ],
       },
       {
@@ -217,7 +217,7 @@ export const SAMPLE_TRIPS: TripDraft[] = [
         title: 'Coyoacán y Xochimilco',
         stops: [
           ['Museo Frida Kahlo (Casa Azul)', 19.3551, -99.1625, 'Museo', '10:00', 'Comprar boletos en línea con días de anticipación'],
-          ['Centro de Coyoacán', 19.3500, -99.1622, 'Barrio', '12:30'],
+          ['Centro de Coyoacán', 19.35, -99.1622, 'Barrio', '12:30'],
           ['Embarcadero Nuevo Nativitas, Xochimilco', 19.2572, -99.1033, 'Trajineras', '15:00'],
         ],
       },
@@ -225,7 +225,7 @@ export const SAMPLE_TRIPS: TripDraft[] = [
         title: 'Basílica y compras',
         stops: [
           ['Basílica de Guadalupe', 19.4846, -99.1177, 'Santuario', '09:00'],
-          ['Mercado de Artesanías La Ciudadela', 19.4310, -99.1490, 'Mercado', '13:00'],
+          ['Mercado de Artesanías La Ciudadela', 19.431, -99.149, 'Mercado', '13:00'],
         ],
       },
       { title: 'Regreso', stops: [['Aeropuerto Internacional Benito Juárez (AICM)', 19.4361, -99.0719, 'Aeropuerto', '14:00']] },
@@ -247,7 +247,12 @@ export const SAMPLE_TRIPS: TripDraft[] = [
       { type: 'hotel', title: 'Hotel en Roma Norte', start: '2027-03-18', end: '2027-03-24' },
       { type: 'actividad', title: 'Museo Frida Kahlo', start: '2027-03-22T10:00', notes: 'Se agotan: comprar con tiempo' },
     ],
-    checklist: [['Pasaporte vigente', 'Documentos'], ['Formulario de entrada / requisitos migratorios', 'Documentos'], ...BASICS.slice(1), ['Pesos mexicanos en efectivo', 'Antes de salir']],
+    checklist: [
+      ['Pasaporte vigente', 'Documentos'],
+      ['Formulario de entrada / requisitos migratorios', 'Documentos'],
+      ...BASICS.slice(1),
+      ['Pesos mexicanos en efectivo', 'Antes de salir'],
+    ],
   }),
 
   build({
@@ -288,15 +293,15 @@ export const SAMPLE_TRIPS: TripDraft[] = [
         stops: [
           ['Missouri Botanical Garden', 38.6128, -90.2594, 'Jardín botánico', '09:30'],
           ['The Hill', 38.6155, -90.2774, 'Barrio italiano', '13:00', 'Almuerzo: toasted ravioli'],
-          ['Anheuser-Busch Brewery Tour', 38.5990, -90.2132, 'Cervecería', '15:30'],
-          ["Ted Drewes Frozen Custard", 38.5878, -90.3133, 'Postres', '20:00'],
+          ['Anheuser-Busch Brewery Tour', 38.599, -90.2132, 'Cervecería', '15:30'],
+          ['Ted Drewes Frozen Custard', 38.5878, -90.3133, 'Postres', '20:00'],
         ],
       },
       { title: 'Regreso', stops: [['St. Louis Lambert International Airport', 38.7487, -90.37, 'Aeropuerto', '11:00']] },
     ],
     ideas: [
       ['Cathedral Basilica of Saint Louis', 38.6425, -90.2547, 'Catedral', undefined, 'Mosaicos impresionantes'],
-      ['Delmar Loop', 38.6555, -90.3020, 'Calle de bares y música'],
+      ['Delmar Loop', 38.6555, -90.302, 'Calle de bares y música'],
       ['Grant’s Farm', 38.5506, -90.3511, 'Parque'],
       ['Soulard Farmers Market', 38.6083, -90.2108, 'Mercado'],
     ],
@@ -311,6 +316,12 @@ export const SAMPLE_TRIPS: TripDraft[] = [
       { type: 'hotel', title: 'Hotel en Downtown / Central West End', start: '2027-06-10', end: '2027-06-14' },
       { type: 'actividad', title: 'Gateway Arch — tram a la cima', start: '2027-06-11T09:00' },
     ],
-    checklist: [['Pasaporte y visa de EE. UU.', 'Documentos'], ['Seguro de viaje', 'Documentos'], ...BASICS.slice(1), ['Adaptador de enchufe (tipo A/B)', 'Equipaje'], ['Dólares / tarjeta sin comisión', 'Antes de salir']],
+    checklist: [
+      ['Pasaporte y visa de EE. UU.', 'Documentos'],
+      ['Seguro de viaje', 'Documentos'],
+      ...BASICS.slice(1),
+      ['Adaptador de enchufe (tipo A/B)', 'Equipaje'],
+      ['Dólares / tarjeta sin comisión', 'Antes de salir'],
+    ],
   }),
 ]

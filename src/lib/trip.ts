@@ -111,4 +111,33 @@ export function dayItems(d: Day): DayItem[] {
 }
 
 /** Los lugares del día en orden (paradas + franjas con lugar), para distancias, mapa y ruta. */
-export const dayPlaces = (d: Day): Place[] => dayItems(d).flatMap((x) => (x.kind === 'stop' ? [x.s.place] : x.b.place ? [x.b.place] : []))
+export const dayPlaces = (d: Day): Place[] =>
+  dayItems(d)
+    .flatMap((x) => (x.kind === 'stop' ? [x.s.place] : x.b.place ? [x.b.place] : []))
+    .filter((p) => !p.noLoc)
+
+/** Saca coordenadas de un texto o enlace de Google Maps ("5.07,-75.51", …/@5.07,-75.51,15z, …!3d5.07!4d-75.51, ?q=5.07,-75.51). */
+export function coordsFromText(s: string): { lat: number; lon: number } | null {
+  const pats = [
+    /!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/,
+    /[?&](?:q|query|ll|destination|daddr)=(-?\d+(?:\.\d+)?)(?:,|%2C)\s*(-?\d+(?:\.\d+)?)/i,
+    /@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/,
+    /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/,
+  ]
+  for (const re of pats) {
+    const m = s.match(re)
+    if (!m) continue
+    const lat = Number(m[1])
+    const lon = Number(m[2])
+    if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) return { lat, lon }
+  }
+  return null
+}
+
+/** Nombre del lugar en un enlace de Google Maps (…/maps/place/Nombre+del+sitio/… o ?q=Nombre). */
+export function nameFromMapsUrl(s: string): string | undefined {
+  const m = s.match(/\/place\/([^/@?]+)/) ?? s.match(/[?&]q=([^&]+)/)
+  if (!m) return undefined
+  const name = decodeURIComponent(m[1].replace(/\+/g, ' ')).trim()
+  return name && !coordsFromText(name) ? name : undefined
+}

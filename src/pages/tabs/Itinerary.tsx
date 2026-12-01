@@ -5,7 +5,8 @@ import * as api from '../../lib/api'
 import { VoteSheet, findBlock, leader } from './Vote'
 import { dayItems, dayPlaces, datesBetween, fmtDay, syncDays, uid } from '../../lib/trip'
 import { fmtKm, km, mapsPlaceUrl, mapsRouteUrl, travelHint } from '../../lib/geo'
-import PlaceSearch, { PlaceCard } from '../../components/PlaceSearch'
+import PlaceSearch from '../../components/PlaceSearch'
+import LocationPicker from '../../components/LocationPicker'
 import { DAY_COLORS } from '../../components/TripMap'
 import { Button, Empty, Field, inputClass, Sheet } from '../../components/ui'
 
@@ -36,6 +37,7 @@ export function StopEditor({ trip, loc, onClose }: { trip: Trip; loc: Loc; onClo
   const [notes, setNotes] = useState(s?.notes ?? '')
   const [day, setDay] = useState(loc.day)
   if (!s) return null
+  if (s.event || s.place.source === 'manual') return <CustomStopSheet trip={trip} day={loc.day} loc={loc} onClose={onClose} />
   const save = () => {
     updateTrip(trip.id, (t) => {
       const st = listOf(t, loc.day)[loc.i]
@@ -99,6 +101,8 @@ export function StopEditor({ trip, loc, onClose }: { trip: Trip; loc: Loc; onClo
 
 export function AddPlaceSheet({ trip, day, onClose }: { trip: Trip; day: number; onClose: () => void }) {
   const near = trip.destination
+  const [manual, setManual] = useState(false)
+  if (manual) return <CustomStopSheet trip={trip} day={day} onClose={onClose} />
   return (
     <Sheet title={day < 0 ? 'Agregar a ideas' : `Agregar al día ${day + 1} · ${fmtDay(trip.days[day].date)}`} onClose={onClose}>
       {day >= 0 && trip.ideas.length > 0 && (
@@ -128,6 +132,204 @@ export function AddPlaceSheet({ trip, day, onClose }: { trip: Trip; day: number;
           onClose()
         }}
       />
+      <button className="mt-4 w-full rounded-xl bg-slate-100 px-3 py-3 text-left text-sm active:bg-slate-200" onClick={() => setManual(true)}>
+        <b>✍️ Escribirlo a mano</b>
+        <span className="block text-xs text-slate-500">¿No aparece? Ponle nombre y, si quieres, la ubicación con un enlace de Google Maps o tocando el mapa.</span>
+      </button>
+    </Sheet>
+  )
+}
+
+/** Saca una parada de donde esté (por id). Devuelve dónde estaba. */
+function takeStop(t: Trip, id: string): { day: number; i: number } | null {
+  for (const day of [...t.days.keys(), -1]) {
+    const list = listOf(t, day)
+    const i = list.findIndex((x) => x.id === id)
+    if (i >= 0) {
+      list.splice(i, 1)
+      return { day, i }
+    }
+  }
+  return null
+}
+
+/** Lugar escrito a mano o evento (concierto, partido…): nombre, hora y ubicación opcional. Nuevo o editando. */
+export function CustomStopSheet({ trip, day, event, loc, onClose }: { trip: Trip; day: number; event?: boolean; loc?: Loc; onClose: () => void }) {
+  const cur = loc ? listOf(trip, loc.day)[loc.i] : undefined
+  const isEvent = cur ? !!cur.event : !!event
+  const [name, setName] = useState(cur?.place.name ?? '')
+  const [kind, setKind] = useState(cur && !cur.event ? (cur.place.kind ?? '') : '')
+  const [time, setTime] = useState(cur?.time ?? '')
+  const [end, setEnd] = useState(cur?.end ?? '')
+  const [link, setLink] = useState(cur?.link ?? '')
+  const [notes, setNotes] = useState(cur?.notes ?? '')
+  const [toDay, setToDay] = useState(loc?.day ?? day)
+  const [where, setWhere] = useState<Place | undefined>(cur && !cur.place.noLoc ? cur.place : undefined)
+  const [id] = useState(() => cur?.id ?? uid())
+  const badLink = !!link.trim() && !/^https?:\/\//.test(link.trim())
+  const badEnd = isEvent && !!end && !!time && end <= time
+  const bad = !name.trim() || badEnd || badLink
+
+  const save = () => {
+    const title = name.trim()
+    const k = isEvent ? 'Evento' : kind.trim() || undefined
+    // si el sitio tiene otro nombre (el teatro del concierto), queda en la dirección
+    const address = !where ? undefined : where === cur?.place || where.name === title ? where.address : [where.name, where.address].filter(Boolean).join(', ')
+    const place: Place = where
+      ? { ...where, name: title, address, kind: k ?? where.kind, noLoc: undefined }
+      : { name: title, lat: trip.destination.lat, lon: trip.destination.lon, kind: k, source: 'manual', noLoc: true }
+    const stop: Stop = {
+      id,
+      place,
+      time: time || undefined,
+      end: isEvent ? end || undefined : undefined,
+      event: isEvent || undefined,
+      link: link.trim() || undefined,
+      notes: notes.trim() || undefined,
+      done: cur?.done,
+    }
+    updateTrip(trip.id, (t) => {
+      const was = takeStop(t, id)
+      const dst = listOf(t, toDay)
+      dst.splice(was && was.day === toDay ? was.i : dst.length, 0, stop)
+      if (toDay >= 0 && stop.time) t.days[toDay].stops = sortByTime(t.days[toDay].stops)
+      return t
+    })
+    onClose()
+  }
+  const remove = () => {
+    updateTrip(trip.id, (t) => (takeStop(t, id), t))
+    onClose()
+  }
+
+  return (
+    <Sheet title={cur ? (isEvent ? 'Editar evento' : 'Editar lugar') : isEvent ? '🎟️ Nuevo evento' : '✍️ Lugar a mano'} onClose={onClose}>
+      <div className="space-y-4">
+        <Field label={isEvent ? 'Evento' : 'Nombre'}>
+          <input
+            className={inputClass}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={isEvent ? 'Concierto, partido, desfile…' : 'Donde la tía, la panadería de la esquina…'}
+            autoFocus={!cur}
+          />
+        </Field>
+        {!isEvent && (
+          <Field label="Tipo (opcional)">
+            <input className={inputClass} value={kind} onChange={(e) => setKind(e.target.value)} placeholder="Restaurante, mirador, casa…" />
+          </Field>
+        )}
+        <div className="grid grid-cols-2 gap-3">
+          <Field label={isEvent ? 'Empieza' : 'Hora'}>
+            <input type="time" className={inputClass} value={time} onChange={(e) => setTime(e.target.value)} />
+          </Field>
+          {isEvent ? (
+            <Field label="Termina">
+              <input type="time" className={inputClass} value={end} onChange={(e) => setEnd(e.target.value)} />
+            </Field>
+          ) : (
+            <DaySelect trip={trip} value={toDay} onChange={setToDay} />
+          )}
+        </div>
+        {badEnd && <p className="text-sm text-red-700">Tiene que terminar después de empezar.</p>}
+        {isEvent && <DaySelect trip={trip} value={toDay} onChange={setToDay} />}
+        <Field label={isEvent ? 'Dónde es (opcional)' : 'Ubicación (opcional)'} hint="Con ubicación cuenta en las distancias del día y sale en el mapa.">
+          <LocationPicker
+            value={where}
+            near={trip.destination}
+            optional
+            onChange={(p) => {
+              setWhere(p)
+              if (p && !name.trim() && !isEvent) setName(p.name)
+            }}
+          />
+        </Field>
+        {isEvent && (
+          <Field label="Enlace (boletas, información)">
+            <input className={inputClass} value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://…" inputMode="url" />
+            {badLink && <p className="mt-1 text-sm text-red-700">Tiene que empezar por https://</p>}
+          </Field>
+        )}
+        <Field label="Notas">
+          <textarea
+            className={`${inputClass} min-h-16`}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder={isEvent ? 'Precio, con quién, qué llevar…' : 'Horario, qué pedir…'}
+          />
+        </Field>
+        <div className="flex gap-2">
+          {cur && (
+            <Button variant="danger" onClick={remove}>
+              Quitar
+            </Button>
+          )}
+          <Button className="flex-1" disabled={bad} onClick={save}>
+            {cur ? 'Guardar' : 'Agregar'}
+          </Button>
+        </div>
+      </div>
+    </Sheet>
+  )
+}
+
+function DaySelect({ trip, value, onChange }: { trip: Trip; value: number; onChange: (d: number) => void }) {
+  return (
+    <Field label="Día">
+      <select className={inputClass} value={value} onChange={(e) => onChange(Number(e.target.value))}>
+        <option value={-1}>💡 Ideas (sin día)</option>
+        {trip.days.map((d, i) => (
+          <option key={d.date} value={i}>
+            Día {i + 1} · {fmtDay(d.date)}
+          </option>
+        ))}
+      </select>
+    </Field>
+  )
+}
+
+/** Casa / hotel / Airbnb donde te quedas: cada día arranca desde ahí. */
+function BaseSheet({ trip, onClose }: { trip: Trip; onClose: () => void }) {
+  const [name, setName] = useState(trip.base?.name ?? '')
+  const [where, setWhere] = useState<Place | undefined>(trip.base)
+  const save = () => {
+    if (!where) return
+    const base: Place = { ...where, name: name.trim() || where.name, kind: 'Alojamiento' }
+    updateTrip(trip.id, (t) => ((t.base = base), t))
+    onClose()
+  }
+  const remove = () => {
+    updateTrip(trip.id, (t) => ((t.base = undefined), t))
+    onClose()
+  }
+  return (
+    <Sheet title="🛏️ Dónde te quedas" onClose={onClose}>
+      <div className="space-y-4">
+        <p className="text-sm text-slate-600">Cada día del itinerario arranca desde aquí: la primera distancia del día y la ruta salen de este punto.</p>
+        <Field label="Nombre">
+          <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} placeholder="Airbnb en Chipre, casa de la tía, Hotel…" />
+        </Field>
+        <Field label="Ubicación">
+          <LocationPicker
+            value={where}
+            near={trip.destination}
+            onChange={(p) => {
+              setWhere(p)
+              if (p && !name.trim()) setName(p.name)
+            }}
+          />
+        </Field>
+        <div className="flex gap-2">
+          {trip.base && (
+            <Button variant="danger" onClick={remove}>
+              Quitar
+            </Button>
+          )}
+          <Button className="flex-1" disabled={!where} onClick={save}>
+            Guardar
+          </Button>
+        </div>
+      </div>
     </Sheet>
   )
 }
@@ -188,11 +390,10 @@ function DatesSheet({ trip, onClose }: { trip: Trip; onClose: () => void }) {
   )
 }
 
-/** Franja de horario (desayuno, parchar…), con lugar opcional: nueva o editando una existente. */
+/** Franja de horario (desayuno, parchar…): nueva o editando una existente. */
 function BlockSheet({ trip, day, block, onClose, onVote }: { trip: Trip; day: number; block?: Block; onClose: () => void; onVote: (id: string) => void }) {
   const [b, setB] = useState<Block>(block ?? { id: uid(), title: '', icon: '☕', from: '09:00', to: '10:00' })
   const [toDay, setToDay] = useState(day)
-  const [searching, setSearching] = useState(false)
   const bad = !b.title.trim() || !b.from || (!!b.to && b.to <= b.from)
   const save = (vote = false) => {
     updateTrip(trip.id, (t) => {
@@ -236,38 +437,6 @@ function BlockSheet({ trip, day, block, onClose, onVote }: { trip: Trip; day: nu
           </Field>
         </div>
         {b.to && b.from && b.to <= b.from && <p className="text-sm text-red-700">"Hasta" tiene que ser después de "Desde".</p>}
-        <Field label="Lugar (opcional)" hint="Si le pones un lugar, cuenta en las distancias del día y sale en el mapa.">
-          {b.place ? (
-            <PlaceCard p={b.place} from={trip.destination}>
-              <Button size="sm" variant="ghost" onClick={() => setSearching(true)}>
-                Cambiar
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => setB({ ...b, place: undefined })}>
-                Quitar lugar
-              </Button>
-            </PlaceCard>
-          ) : !searching ? (
-            <Button size="sm" variant="soft" onClick={() => setSearching(true)}>
-              📍 Buscar el lugar
-            </Button>
-          ) : null}
-          {searching && (
-            <div className="mt-2 space-y-2">
-              <PlaceSearch
-                near={trip.destination}
-                autoFocus
-                placeholder="Restaurante, hotel, café…"
-                onPick={(p) => {
-                  setB({ ...b, place: p, title: b.title.trim() ? b.title : p.name })
-                  setSearching(false)
-                }}
-              />
-              <Button size="sm" variant="ghost" onClick={() => setSearching(false)}>
-                Cancelar
-              </Button>
-            </div>
-          )}
-        </Field>
         <Field label="Día">
           <select className={inputClass} value={toDay} onChange={(e) => setToDay(Number(e.target.value))}>
             {trip.days.map((d, i) => (
@@ -295,15 +464,15 @@ function BlockSheet({ trip, day, block, onClose, onVote }: { trip: Trip; day: nu
   )
 }
 
-type From = { name: string; lat: number; lon: number; home?: boolean }
+type From = { name: string; lat: number; lon: number; label?: string }
 
 /** Línea punteada con la distancia desde el lugar anterior. */
-function Leg({ from, to, color }: { from?: From; to: { lat: number; lon: number }; color: string }) {
-  if (!from) return null
+function Leg({ from, to, color }: { from?: From; to: Place; color: string }) {
+  if (!from || to.noLoc) return null
   const d = km(from, to)
   return (
     <div className="ml-[13px] border-l-2 border-dashed py-1 pl-5 text-xs text-slate-500" style={{ borderColor: `${color}55` }}>
-      {from.home ? `🏠 desde tu origen · ` : ''}
+      {from.label ? `${from.label} · ` : ''}
       {fmtKm(d)} · {travelHint(d)}
     </div>
   )
@@ -346,10 +515,24 @@ function StopRow({ s, n, color, prev, onOpen, onUp, onDown }: { s: Stop; n: numb
         </div>
         <button onClick={onOpen} className="min-w-0 flex-1 text-left active:opacity-70">
           <div className="font-medium leading-snug">
-            {s.time && <span className="mr-1.5 text-accent">{s.time}</span>}
+            {s.time && (
+              <span className="mr-1.5 text-accent">
+                {s.time}
+                {s.end ? `–${s.end}` : ''}
+              </span>
+            )}
+            {s.event && '🎟️ '}
             {s.place.name}
           </div>
-          {s.place.kind && <div className="text-xs text-slate-500 first-letter:uppercase">{s.place.kind}</div>}
+          {s.event
+            ? s.place.address && <div className="truncate text-xs text-slate-500">📍 {s.place.address}</div>
+            : s.place.kind && <div className="text-xs text-slate-500 first-letter:uppercase">{s.place.kind}</div>}
+          {s.place.noLoc && <div className="text-xs text-amber-700">Sin ubicación · no cuenta en distancias</div>}
+          {s.link && (
+            <a href={s.link} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="text-xs font-semibold text-accent">
+              Boletas / info ↗
+            </a>
+          )}
           {s.notes && <div className="mt-0.5 text-sm text-slate-600">📝 {s.notes}</div>}
         </button>
         {s.place.photo && (
@@ -401,6 +584,8 @@ export default function Itinerary({ trip }: { trip: Trip }) {
   }
   const [blockEdit, setBlockEdit] = useState<{ day: number; block?: Block } | null>(null)
   const [voting, setVoting] = useState<string | null>(null)
+  const [eventDay, setEventDay] = useState<number | null>(null)
+  const [baseEdit, setBaseEdit] = useState(false)
   const openBlock = (day: number, b: Block) => (b.options?.length ? setVoting(b.id) : setBlockEdit({ day, block: b }))
   const swap = (day: number, i: number, j: number) =>
     updateTrip(trip.id, (t) => {
@@ -424,6 +609,23 @@ export default function Itinerary({ trip }: { trip: Trip }) {
         </span>
         <span className="text-sm font-semibold text-accent">Cambiar</span>
       </button>
+      <button onClick={() => setBaseEdit(true)} className="flex w-full items-center gap-3 rounded-2xl bg-panel px-4 py-3 text-left active:bg-slate-50">
+        <span className="text-xl">🛏️</span>
+        {trip.base ? (
+          <span className="min-w-0 flex-1 text-sm">
+            <span className="block truncate">
+              Te quedas en <b>{trip.base.name}</b>
+            </span>
+            <span className="block text-xs text-slate-500">Cada día arranca desde aquí</span>
+          </span>
+        ) : (
+          <span className="min-w-0 flex-1 text-sm">
+            <span className="block font-medium">¿Dónde te quedas?</span>
+            <span className="block text-xs text-slate-500">Agrega la casa, hotel o Airbnb y cada día arranca desde ahí.</span>
+          </span>
+        )}
+        <span className="text-sm font-semibold text-accent">{trip.base ? 'Cambiar' : 'Agregar'}</span>
+      </button>
       {(noPhoto > 0 || photos) && (
         <div className="flex items-center gap-2 text-sm">
           {photos ? (
@@ -438,9 +640,9 @@ export default function Itinerary({ trip }: { trip: Trip }) {
       {trip.notes && <p className="rounded-2xl bg-panel px-4 py-3 text-sm text-slate-600">📝 {trip.notes}</p>}
       {trip.days.map((d, di) => {
         const color = DAY_COLORS[di % DAY_COLORS.length]
-        const route = mapsRouteUrl(dayPlaces(d))
+        const route = mapsRouteUrl(dayPlaces(d), trip.base)
         // lugar anterior con coordenadas (parada o franja con lugar) para medir distancias
-        let last: From | undefined = di === 0 && home ? { ...home, home: true } : undefined
+        let last: From | undefined = trip.base ? { ...trip.base, label: '🛏️ desde el alojamiento' } : di === 0 && home ? { ...home, label: '🏠 desde tu origen' } : undefined
         return (
           <section key={d.date} className="rounded-2xl bg-panel p-4">
             <div className="mb-3 flex items-baseline gap-2">
@@ -479,7 +681,7 @@ export default function Itinerary({ trip }: { trip: Trip }) {
                 return <BlockRow key={x.b.id} b={x.b} prev={prev} color={color} onOpen={() => openBlock(di, x.b)} />
               }
               const { s, i } = x
-              last = s.place
+              if (!s.place.noLoc) last = s.place
               return (
                 <StopRow
                   key={s.id}
@@ -498,9 +700,12 @@ export default function Itinerary({ trip }: { trip: Trip }) {
                 🛫 Sales a las <b>{trip.departTime}</b>
               </p>
             )}
-            <div className="mt-3 flex gap-2">
+            <div className="mt-3 flex flex-wrap gap-2">
               <Button size="sm" variant="soft" onClick={() => setAdding(di)}>
                 + Lugar
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setEventDay(di)}>
+                + Evento
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setBlockEdit({ day: di })}>
                 + Franja
@@ -565,6 +770,8 @@ export default function Itinerary({ trip }: { trip: Trip }) {
           }}
         />
       )}
+      {eventDay !== null && <CustomStopSheet trip={trip} day={eventDay} event onClose={() => setEventDay(null)} />}
+      {baseEdit && <BaseSheet trip={trip} onClose={() => setBaseEdit(false)} />}
       {dates && <DatesSheet trip={trip} onClose={() => setDates(false)} />}
       {editing && <StopEditor trip={trip} loc={editing} onClose={() => setEditing(null)} />}
       {adding !== null && <AddPlaceSheet trip={trip} day={adding} onClose={() => setAdding(null)} />}

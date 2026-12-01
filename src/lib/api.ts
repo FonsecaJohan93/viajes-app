@@ -62,8 +62,7 @@ export type People = Record<string, string>
 type TripRes = { trip: Trip; people: People }
 
 export const login = (username: string, password: string) => call<Session>('/api/login', send('POST', { username, password }))
-export const register = (username: string, password: string, name: string, invite: string) =>
-  call<Session>('/api/register', send('POST', { username, password, name, invite }))
+export const register = (username: string, password: string, name: string, invite: string) => call<Session>('/api/register', send('POST', { username, password, name, invite }))
 
 export const fetchProfile = () => call<{ profile: Profile }>('/api/me').then((r) => r.profile)
 export const saveProfile = (p: { name?: string; home?: Place | null }) => call<{ profile: Profile }>('/api/me', send('PUT', p)).then((r) => r.profile)
@@ -88,8 +87,7 @@ export interface TripPreview {
   members: number
   isMember: boolean
 }
-export const previewTrip = (id: string, code: string) =>
-  call<{ preview: TripPreview }>(`/api/trips/${id}?code=${encodeURIComponent(code)}`).then((r) => r.preview)
+export const previewTrip = (id: string, code: string) => call<{ preview: TripPreview }>(`/api/trips/${id}?code=${encodeURIComponent(code)}`).then((r) => r.preview)
 
 export type Provider = 'google' | 'libre'
 export const searchPlaces = (q: string, near?: { lat: number; lon: number }) =>
@@ -97,5 +95,6 @@ export const searchPlaces = (q: string, near?: { lat: number; lon: number }) =>
 export const suggestPlaces = (near: { lat: number; lon: number }, city?: string) =>
   call<{ places: Place[]; provider: Provider }>(`/api/places?suggest=1&lat=${near.lat}&lon=${near.lon}${city ? `&city=${encodeURIComponent(city)}` : ''}`)
 export const reversePlace = (p: { lat: number; lon: number }) => call<{ place: Place }>(`/api/places?rev=1&lat=${p.lat}&lon=${p.lon}`).then((r) => r.place)
-export const placePhoto = (p: Place) =>
-  call<{ photo: string | null }>(`/api/places?photo=1&name=${encodeURIComponent(p.name)}&lat=${p.lat}&lon=${p.lon}`).then((r) => r.photo)
+export const placeFromLink = (link: string, near?: { lat: number; lon: number }) =>
+  call<{ place: Place }>(`/api/places?link=${encodeURIComponent(link)}${near ? `&lat=${near.lat}&lon=${near.lon}` : ''}`).then((r) => r.place)
+export const placePhoto = (p: Place) => call<{ photo: string | null }>(`/api/places?photo=1&name=${encodeURIComponent(p.name)}&lat=${p.lat}&lon=${p.lon}`).then((r) => r.photo)

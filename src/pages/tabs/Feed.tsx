@@ -73,7 +73,7 @@ function Post({ tripId, s, n, color, sub, prev, onEdit }: { tripId: string; s: S
               {state === 'busy' ? 'Buscando…' : '📷 Buscar foto'}
             </button>
           ))}
-        {prev && (
+        {prev && !prev.place.noLoc && !s.place.noLoc && (
           <span className="ml-auto text-xs text-slate-500">
             {fmtKm(km(prev.place, s.place))} desde {prev.place.name.split(' ').slice(0, 3).join(' ')}
           </span>
@@ -179,7 +179,9 @@ export default function Feed({ trip }: { trip: Trip }) {
                 s={s}
                 n={i + 1}
                 color={color}
-                sub={[s.time, s.place.kind].filter(Boolean).join(' · ') || fmtDay(d.date)}
+                sub={
+                  [s.time && (s.end ? `${s.time}–${s.end}` : s.time), s.event ? `🎟️ ${s.place.address ?? 'Evento'}` : s.place.kind].filter(Boolean).join(' · ') || fmtDay(d.date)
+                }
                 prev={d.stops[i - 1]}
                 onEdit={() => setEditing({ day: di, i })}
               />

@@ -13,6 +13,8 @@ export interface Place {
   /** Enlace para abrir el lugar (Google Maps o Wikipedia). */
   url?: string
   source?: 'google' | 'osm' | 'wiki' | 'manual'
+  /** Agregado a mano sin ubicación: lat/lon son las del destino y no cuenta en distancias ni en el mapa. */
+  noLoc?: boolean
 }
 
 export interface Stop {
@@ -20,6 +22,12 @@ export interface Stop {
   place: Place
   /** "09:30" */
   time?: string
+  /** Hora de fin (eventos) */
+  end?: string
+  /** Es un evento (concierto, partido, desfile…): place.name es el nombre del evento */
+  event?: boolean
+  /** Enlace del evento (boletas, información) */
+  link?: string
   notes?: string
   done?: boolean
 }
@@ -138,6 +146,8 @@ export interface Trip {
   budget?: number
   cover?: string
   notes?: string
+  /** Casa / hotel / Airbnb: punto de partida de cada día */
+  base?: Place
   days: Day[]
   /** Lugares guardados sin día todavía */
   ideas: Stop[]

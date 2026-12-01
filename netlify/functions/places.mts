@@ -1,12 +1,14 @@
 import type { Config } from '@netlify/functions'
 import { json, userFromRequest } from '../lib/auth.mts'
 import type { Place } from '../../src/types.ts'
+import { coordsFromText, nameFromMapsUrl } from '../../src/lib/trip.ts'
 
 // Buscador de lugares.
 //   GET /api/places?q=texto[&lat=&lon=]          buscar un sitio
 //   GET /api/places?suggest=1&lat=&lon=&city=    sitios turísticos cerca del destino
 //   GET /api/places?rev=1&lat=&lon=              qué hay en ese punto (para agregar desde el mapa)
 //   GET /api/places?photo=1&name=&lat=&lon=      una foto del lugar (Google o Wikipedia)
+//   GET /api/places?link=<enlace de Google Maps>  el lugar de ese enlace (también enlaces cortos maps.app.goo.gl)
 //
 // Con GOOGLE_PLACES_API_KEY en Netlify usa Google Places (New): nombre, dirección,
 // calificación, tipo, resumen y foto. Sin clave usa OpenStreetMap (Nominatim) para
@@ -207,6 +209,51 @@ async function reverse(lat: number, lon: number): Promise<Place | null> {
   }
 }
 
+const MAPS_HOST = /^(maps\.app\.goo\.gl|goo\.gl|(www\.|maps\.)?google\.[a-z.]{2,8}|consent\.google\.[a-z.]{2,8})$/
+
+/** Sigue el enlace (solo dominios de Google Maps) hasta la URL larga, que trae coordenadas o nombre. */
+async function expandMapsLink(raw: string): Promise<string | null> {
+  let u: URL
+  try {
+    u = new URL(raw.trim())
+  } catch {
+    return null
+  }
+  for (let hop = 0; hop < 6; hop++) {
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null
+    if (!MAPS_HOST.test(u.hostname)) return null
+    // la pantalla de cookies de Google trae el destino en ?continue=
+    if (u.hostname.startsWith('consent.')) {
+      const c = u.searchParams.get('continue')
+      if (!c) return null
+      u = new URL(c)
+      continue
+    }
+    if (coordsFromText(u.href) || !/goo\.gl$/.test(u.hostname)) return u.href
+    const r = await fetch(u, { redirect: 'manual', headers: UA }).catch(() => null)
+    const next = r?.headers.get('location')
+    if (!next) return u.href
+    u = new URL(next, u)
+  }
+  return u.href
+}
+
+async function fromLink(raw: string, key?: string, lat?: number, lon?: number): Promise<Place | null> {
+  const direct = coordsFromText(raw)
+  if (direct && !/^https?:/.test(raw.trim())) return { ...((await reverse(direct.lat, direct.lon)) ?? { name: 'Lugar marcado' }), kind: undefined, ...direct, source: 'manual' }
+  const href = await expandMapsLink(raw)
+  if (!href) return null
+  const c = coordsFromText(href)
+  const name = nameFromMapsUrl(href)
+  if (c) {
+    const rev = await reverse(c.lat, c.lon).catch(() => null)
+    return { ...rev, name: name ?? rev?.name ?? 'Lugar marcado', kind: undefined, ...c, url: raw.trim(), source: 'manual' }
+  }
+  if (!name) return null
+  const [hit] = key ? await google(key, name, lat, lon, 1) : await nominatim(name, lat, lon)
+  return hit ? { ...hit, url: raw.trim() } : null
+}
+
 /** Foto de un artículo de Wikipedia con ese nombre que quede cerca (≤ 3 km). */
 async function wikiPhoto(name: string, lat: number, lon: number): Promise<{ photo: string; url: string } | null> {
   for (const lang of ['es', 'en']) {
@@ -263,6 +310,11 @@ export default async (req: Request) => {
         },
         provider,
       })
+    }
+    const link = sp.get('link')?.slice(0, 2000)
+    if (link) {
+      const place = await fromLink(link, key, hasPoint ? lat : undefined, hasPoint ? lon : undefined)
+      return place ? json({ place }) : json({ error: 'No pude sacar la ubicación de ese enlace. Prueba con el enlace de "Compartir" del lugar en Google Maps.' }, 422)
     }
     if (sp.get('photo')) {
       const name = sp.get('name')?.slice(0, 120)
