@@ -3,7 +3,7 @@ import { BLOCK_PRESETS, type Block, type Place, type Stop, type Trip } from '../
 import { updateTrip, useStore } from '../../lib/store'
 import * as api from '../../lib/api'
 import { VoteSheet, findBlock, leader } from './Vote'
-import { dayItems, dayPlaces, datesBetween, fmtDay, syncDays, uid } from '../../lib/trip'
+import { dayItems, dayPath, dayStart, datesBetween, fmtDay, syncDays, uid } from '../../lib/trip'
 import { fmtKm, km, mapsPlaceUrl, mapsRouteUrl, travelHint } from '../../lib/geo'
 import PlaceSearch from '../../components/PlaceSearch'
 import LocationPicker from '../../components/LocationPicker'
@@ -123,6 +123,22 @@ export function AddPlaceSheet({ trip, day, onClose }: { trip: Trip; day: number;
             ))}
           </div>
         </div>
+      )}
+      {trip.base && (
+        <button
+          className="mb-3 flex w-full items-center gap-2 rounded-xl bg-accent-soft px-3 py-2.5 text-left text-sm active:opacity-80"
+          onClick={() => {
+            addStop(trip.id, day, { ...trip.base! })
+            onClose()
+          }}
+        >
+          <span>🛏️</span>
+          <span className="min-w-0 flex-1">
+            <b className="block truncate">{trip.base.name}</b>
+            <span className="text-xs text-slate-600">Tu alojamiento (para marcar cuándo llegas o vuelves)</span>
+          </span>
+          <span className="font-semibold text-accent">+</span>
+        </button>
       )}
       <PlaceSearch
         near={near}
@@ -305,7 +321,10 @@ function BaseSheet({ trip, onClose }: { trip: Trip; onClose: () => void }) {
   return (
     <Sheet title="🛏️ Dónde te quedas" onClose={onClose}>
       <div className="space-y-4">
-        <p className="text-sm text-slate-600">Cada día del itinerario arranca desde aquí: la primera distancia del día y la ruta salen de este punto.</p>
+        <p className="text-sm text-slate-600">
+          Desde el Día 2, cada día arranca aquí: la primera distancia y la ruta salen de este punto. El Día 1 arranca donde llegas (aeropuerto o terminal); para ir a la casa ese
+          día, agrégala con «+ Lugar».
+        </p>
         <Field label="Nombre">
           <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} placeholder="Airbnb en Chipre, casa de la tía, Hotel…" />
         </Field>
@@ -338,6 +357,8 @@ function BaseSheet({ trip, onClose }: { trip: Trip; onClose: () => void }) {
 function DatesSheet({ trip, onClose }: { trip: Trip; onClose: () => void }) {
   const [arrive, setArrive] = useState(`${trip.start}T${trip.arriveTime ?? ''}`)
   const [depart, setDepart] = useState(`${trip.end}T${trip.departTime ?? ''}`)
+  const [arrivePlace, setArrivePlace] = useState(trip.arrivePlace)
+  const [departPlace, setDepartPlace] = useState(trip.departPlace)
   const [aDate, aTime] = [arrive.slice(0, 10), arrive.slice(11, 16)]
   const [dDate, dTime] = [depart.slice(0, 10), depart.slice(11, 16)]
   const bad = !aDate || !dDate || dDate < aDate || (dDate === aDate && aTime && dTime && dTime < aTime)
@@ -350,6 +371,8 @@ function DatesSheet({ trip, onClose }: { trip: Trip; onClose: () => void }) {
       end: dDate,
       arriveTime: aTime || undefined,
       departTime: dTime || undefined,
+      arrivePlace,
+      departPlace,
       ...syncDays({ ...t, start: aDate, end: dDate }),
     }))
     onClose()
@@ -372,6 +395,17 @@ function DatesSheet({ trip, onClose }: { trip: Trip; onClose: () => void }) {
           </Field>
         </div>
         {bad && <p className="text-sm text-red-700">La salida tiene que ser después de la llegada.</p>}
+        <Field label="🛬 ¿A dónde llegas?" hint="Aeropuerto, terminal… El Día 1 arranca desde aquí.">
+          <LocationPicker value={arrivePlace} near={trip.destination} optional onChange={setArrivePlace} />
+        </Field>
+        <Field label="🛫 ¿Desde dónde sales?" hint="El último día termina aquí (cuenta en la distancia y en la ruta).">
+          {!departPlace && arrivePlace && (
+            <button type="button" className="mb-2 rounded-full bg-accent-soft px-3 py-1.5 text-sm font-semibold text-accent" onClick={() => setDepartPlace(arrivePlace)}>
+              El mismo: {arrivePlace.name}
+            </button>
+          )}
+          <LocationPicker value={departPlace} near={trip.destination} optional onChange={setDepartPlace} />
+        </Field>
         {n > 0 && (
           <p className="text-sm text-slate-600">
             {n} {n === 1 ? 'día' : 'días'}. Los días conservan su plan: el Día 1 sigue siendo el Día 1 aunque cambie la fecha.{' '}
@@ -616,12 +650,12 @@ export default function Itinerary({ trip }: { trip: Trip }) {
             <span className="block truncate">
               Te quedas en <b>{trip.base.name}</b>
             </span>
-            <span className="block text-xs text-slate-500">Cada día arranca desde aquí</span>
+            <span className="block text-xs text-slate-500">Desde el Día 2 cada día arranca aquí</span>
           </span>
         ) : (
           <span className="min-w-0 flex-1 text-sm">
             <span className="block font-medium">¿Dónde te quedas?</span>
-            <span className="block text-xs text-slate-500">Agrega la casa, hotel o Airbnb y cada día arranca desde ahí.</span>
+            <span className="block text-xs text-slate-500">Agrega la casa, hotel o Airbnb: desde el Día 2 cada día arranca ahí.</span>
           </span>
         )}
         <span className="text-sm font-semibold text-accent">{trip.base ? 'Cambiar' : 'Agregar'}</span>
@@ -640,9 +674,16 @@ export default function Itinerary({ trip }: { trip: Trip }) {
       {trip.notes && <p className="rounded-2xl bg-panel px-4 py-3 text-sm text-slate-600">📝 {trip.notes}</p>}
       {trip.days.map((d, di) => {
         const color = DAY_COLORS[di % DAY_COLORS.length]
-        const route = mapsRouteUrl(dayPlaces(d), trip.base)
+        const path = dayPath(trip, di)
+        const route = mapsRouteUrl(path)
+        const start = dayStart(trip, di)
+        const last1 = di === trip.days.length - 1
         // lugar anterior con coordenadas (parada o franja con lugar) para medir distancias
-        let last: From | undefined = trip.base ? { ...trip.base, label: '🛏️ desde el alojamiento' } : di === 0 && home ? { ...home, label: '🏠 desde tu origen' } : undefined
+        let last: From | undefined = start
+          ? { ...start, label: di === 0 ? `🛬 desde ${start.name}` : '🛏️ desde el alojamiento' }
+          : di === 0 && home
+            ? { ...home, label: '🏠 desde tu origen' }
+            : undefined
         return (
           <section key={d.date} className="rounded-2xl bg-panel p-4">
             <div className="mb-3 flex items-baseline gap-2">
@@ -668,10 +709,25 @@ export default function Itinerary({ trip }: { trip: Trip }) {
                 </button>
               )}
             </div>
-            {di === 0 && trip.arriveTime && (
-              <p className="mb-2 text-sm text-slate-600">
-                🛬 Llegas a las <b>{trip.arriveTime}</b>
-              </p>
+            {di === 0 && (
+              <button onClick={() => setDates(true)} className="mb-2 block text-left text-sm text-slate-600">
+                🛬{' '}
+                {trip.arriveTime ? (
+                  <>
+                    Llegas a las <b>{trip.arriveTime}</b>
+                  </>
+                ) : (
+                  'Llegas'
+                )}
+                {trip.arrivePlace ? (
+                  <>
+                    {' '}
+                    a <b>{trip.arrivePlace.name}</b>
+                  </>
+                ) : (
+                  <span className="font-semibold text-accent"> · ¿a qué aeropuerto o terminal?</span>
+                )}
+              </button>
             )}
             {d.stops.length === 0 && !d.blocks?.length && <p className="mb-2 text-sm text-slate-400">Día libre. Agrega lugares o franjas de horario.</p>}
             {dayItems(d).map((x) => {
@@ -695,10 +751,23 @@ export default function Itinerary({ trip }: { trip: Trip }) {
                 />
               )
             })}
-            {di === trip.days.length - 1 && trip.departTime && (
-              <p className="mt-2 text-sm text-slate-600">
-                🛫 Sales a las <b>{trip.departTime}</b>
-              </p>
+            {last1 && trip.departPlace && <Leg from={last} to={trip.departPlace} color={color} />}
+            {last1 && (trip.departTime || trip.departPlace) && (
+              <button onClick={() => setDates(true)} className="mt-2 block text-left text-sm text-slate-600">
+                🛫 Sales
+                {trip.departTime && (
+                  <>
+                    {' '}
+                    a las <b>{trip.departTime}</b>
+                  </>
+                )}
+                {trip.departPlace && (
+                  <>
+                    {' '}
+                    desde <b>{trip.departPlace.name}</b>
+                  </>
+                )}
+              </button>
             )}
             <div className="mt-3 flex flex-wrap gap-2">
               <Button size="sm" variant="soft" onClick={() => setAdding(di)}>

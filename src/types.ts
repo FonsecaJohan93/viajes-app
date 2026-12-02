@@ -146,8 +146,12 @@ export interface Trip {
   budget?: number
   cover?: string
   notes?: string
-  /** Casa / hotel / Airbnb: punto de partida de cada día */
+  /** Casa / hotel / Airbnb: punto de partida de cada día (menos el primero) */
   base?: Place
+  /** Aeropuerto / terminal de llegada: el Día 1 arranca desde aquí */
+  arrivePlace?: Place
+  /** Aeropuerto / terminal de salida: el último día termina aquí */
+  departPlace?: Place
   days: Day[]
   /** Lugares guardados sin día todavía */
   ideas: Stop[]

@@ -140,6 +140,8 @@ export function cleanTrip(v: unknown): TripDraft | null {
     cover: str(t.cover, 600),
     notes: str(t.notes, 4000),
     base: cleanPlace(t.base) ?? undefined,
+    arrivePlace: cleanPlace(t.arrivePlace) ?? undefined,
+    departPlace: cleanPlace(t.departPlace) ?? undefined,
     days: arr(t.days, cleanDay, 120),
     ideas: arr(t.ideas, cleanStop, 200),
     expenses: arr(t.expenses, cleanExpense, 1000),

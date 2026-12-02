@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import type { Place, Trip } from '../../types'
 import { useStore } from '../../lib/store'
 import * as api from '../../lib/api'
-import { dayItems, dayPlaces, fmtDay } from '../../lib/trip'
+import { dayItems, dayPath, dayPlaces, fmtDay } from '../../lib/trip'
 import { fmtKm, km } from '../../lib/geo'
 import TripMap, { DAY_COLORS, type Pin } from '../../components/TripMap'
 import { Button, Field, inputClass, Sheet } from '../../components/ui'
@@ -69,6 +69,9 @@ export default function MapTab({ trip }: { trip: Trip }) {
       })
     })
     if (trip.base) out.push({ ...trip.base, label: `🛏️ ${trip.base.name}`, text: '🛏️', color: '#0f172a' })
+    if (trip.arrivePlace) out.push({ ...trip.arrivePlace, label: `🛬 Llegada: ${trip.arrivePlace.name}`, text: '✈️', color: '#0f172a' })
+    if (trip.departPlace && (trip.departPlace.lat !== trip.arrivePlace?.lat || trip.departPlace.lon !== trip.arrivePlace?.lon))
+      out.push({ ...trip.departPlace, label: `🛫 Salida: ${trip.departPlace.name}`, text: '✈️', color: '#0f172a' })
     if (ideas) trip.ideas.filter((s) => !s.place.noLoc).forEach((s) => out.push({ ...s.place, label: `💡 ${s.place.name}`, text: '•', color: '#94a3b8' }))
     if (showHome && home) out.push({ ...home, label: `🏠 ${home.name}`, text: '⌂', color: '#0f172a' })
     if (mark) out.push({ ...mark, label: mark.name, text: '+', color: '#dc2626' })
@@ -76,7 +79,7 @@ export default function MapTab({ trip }: { trip: Trip }) {
   }, [trip, day, ideas, showHome, home, mark])
 
   // Total recorrido por día (en línea recta entre paradas)
-  const dayKm = (di: number) => [...(trip.base ? [trip.base] : []), ...dayPlaces(trip.days[di])].reduce((s, p, i, a) => (i ? s + km(a[i - 1], p) : 0), 0)
+  const dayKm = (di: number) => dayPath(trip, di).reduce((s, p, i, a) => (i ? s + km(a[i - 1], p) : 0), 0)
 
   return (
     <div className="space-y-3">
@@ -120,8 +123,7 @@ export default function MapTab({ trip }: { trip: Trip }) {
       </div>
       {day !== 'all' && (
         <p className="text-sm text-slate-600">
-          <b>{fmtDay(trip.days[day].date)}</b>: {dayPlaces(trip.days[day]).length} paradas{trip.base ? ' (desde el alojamiento)' : ''} · ~{fmtKm(dayKm(day))} de recorrido (línea
-          recta)
+          <b>{fmtDay(trip.days[day].date)}</b>: {dayPlaces(trip.days[day]).length} paradas · ~{fmtKm(dayKm(day))} de recorrido (línea recta)
         </p>
       )}
       {naming && mark && (

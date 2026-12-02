@@ -116,6 +116,18 @@ export const dayPlaces = (d: Day): Place[] =>
     .flatMap((x) => (x.kind === 'stop' ? [x.s.place] : x.b.place ? [x.b.place] : []))
     .filter((p) => !p.noLoc)
 
+/** Desde dónde arranca cada día: el Día 1 desde el aeropuerto/terminal de llegada; los demás desde el alojamiento. */
+export function dayStart(t: Pick<Trip, 'base' | 'arrivePlace'>, di: number): Place | undefined {
+  return di === 0 ? t.arrivePlace : t.base
+}
+
+/** Lugares del día en orden con el punto de arranque y, el último día, el de salida (para la ruta y los km). */
+export function dayPath(t: Pick<Trip, 'base' | 'arrivePlace' | 'departPlace' | 'days'>, di: number): Place[] {
+  const start = dayStart(t, di)
+  const end = di === t.days.length - 1 ? t.departPlace : undefined
+  return [...(start ? [start] : []), ...dayPlaces(t.days[di]), ...(end ? [end] : [])]
+}
+
 /** Saca coordenadas de un texto o enlace de Google Maps ("5.07,-75.51", …/@5.07,-75.51,15z, …!3d5.07!4d-75.51, ?q=5.07,-75.51). */
 export function coordsFromText(s: string): { lat: number; lon: number } | null {
   const pats = [

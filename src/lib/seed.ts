@@ -178,7 +178,7 @@ export const SAMPLE_TRIPS: TripDraft[] = [
     end: '2027-03-24',
     currency: 'MXN',
     budget: 25_000,
-    notes: 'Pasaporte vigente. Equinoccio de primavera el 20–21 de marzo en Teotihuacán (mucha gente).',
+    notes: 'Pasaporte vigente.',
     plan: [
       {
         title: 'Llegada y Centro Histórico',
@@ -262,7 +262,7 @@ export const SAMPLE_TRIPS: TripDraft[] = [
     end: '2027-06-14',
     currency: 'USD',
     budget: 1_800,
-    notes: 'Visa de EE. UU. vigente. Junio es caluroso y húmedo. Muchos museos de Forest Park son gratis.',
+    notes: 'Visa de EE. UU. vigente. Muchos museos de Forest Park son gratis.',
     plan: [
       {
         title: 'Llegada y Downtown',

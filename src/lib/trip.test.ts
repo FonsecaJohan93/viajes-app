@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { balances, coordsFromText, dayPlaces, datesBetween, nameFromMapsUrl, syncDays } from './trip.ts'
+import { balances, coordsFromText, dayPath, dayPlaces, datesBetween, nameFromMapsUrl, syncDays } from './trip.ts'
 import { km } from './geo.ts'
 import { cleanTrip } from './clean.ts'
 import { SAMPLE_TRIPS } from './seed.ts'
@@ -88,6 +88,13 @@ test('coordsFromText y nameFromMapsUrl leen enlaces de Google Maps', () => {
 test('dayPlaces ignora lugares sin ubicación', () => {
   const day = { date: '2027-01-01', stops: [{ id: 'a', place: { name: 'A', lat: 1, lon: 1 } }, { id: 'b', place: { name: 'B', lat: 0, lon: 0, noLoc: true } }] }
   assert.deepEqual(dayPlaces(day).map((p) => p.name), ['A'])
+})
+
+test('dayPath: Día 1 desde el aeropuerto, los demás desde el alojamiento, el último termina en la salida', () => {
+  const P = (name: string) => ({ name, lat: 1, lon: 1 })
+  const t = { base: P('casa'), arrivePlace: P('aeropuerto'), departPlace: P('aeropuerto2'), days: [{ date: 'a', stops: [{ id: '1', place: P('x') }] }, { date: 'b', stops: [{ id: '2', place: P('y') }] }] }
+  assert.deepEqual(dayPath(t, 0).map((p) => p.name), ['aeropuerto', 'x'])
+  assert.deepEqual(dayPath(t, 1).map((p) => p.name), ['casa', 'y', 'aeropuerto2'])
 })
 
 test('km Manizales–Cali ≈ 180 km', () => {

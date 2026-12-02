@@ -23,7 +23,7 @@ export default function LocationPicker({
   /** muestra "Sin ubicación" para quitarla */
   optional?: boolean
 }) {
-  const [mode, setMode] = useState<Mode | null>(value ? null : 'buscar')
+  const [mode, setMode] = useState<Mode | null>(value || optional ? null : 'buscar')
   const [link, setLink] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -83,6 +83,11 @@ export default function LocationPicker({
           )}
         </div>
       )}
+      {!mode && (!value || value.noLoc) && (
+        <button type="button" onClick={() => setMode('buscar')} className="rounded-full bg-slate-100 px-3 py-1.5 text-sm font-semibold text-slate-700">
+          📍 Agregar ubicación
+        </button>
+      )}
       {mode && (
         <>
           <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
@@ -117,13 +122,11 @@ export default function LocationPicker({
           {error && <p className="text-sm text-red-700">{error}</p>}
           {(value || optional) && (
             <div className="flex gap-3 text-sm">
-              {value && !value.noLoc && (
-                <button type="button" className="text-slate-500" onClick={() => setMode(null)}>
-                  Dejar como estaba
-                </button>
-              )}
+              <button type="button" className="text-slate-500" onClick={() => setMode(null)}>
+                {value && !value.noLoc ? 'Dejar como estaba' : 'Cancelar'}
+              </button>
               {optional && value && !value.noLoc && (
-                <button type="button" className="text-slate-500" onClick={() => (onChange(undefined), setMode('buscar'))}>
+                <button type="button" className="text-slate-500" onClick={() => (onChange(undefined), setMode(null))}>
                   Quitar ubicación
                 </button>
               )}
