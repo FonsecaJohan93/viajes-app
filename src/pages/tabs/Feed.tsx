@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Stop, Trip } from '../../types'
 import * as api from '../../lib/api'
 import { updateTrip } from '../../lib/store'
-import { fmtDay } from '../../lib/trip'
+import { dayItems, fmtDay, fromMin, itemDur, toMin } from '../../lib/trip'
 import { fmtKm, km, mapsPlaceUrl } from '../../lib/geo'
 import { DAY_COLORS } from '../../components/TripMap'
 import { Button, Empty } from '../../components/ui'
@@ -172,20 +172,31 @@ export default function Feed({ trip }: { trip: Trip }) {
               </div>
             )}
             {d.stops.length === 0 && <Empty icon="🗓️">Este día todavía no tiene lugares.</Empty>}
-            {d.stops.map((s, i) => (
-              <Post
-                tripId={trip.id}
-                key={s.id}
-                s={s}
-                n={i + 1}
-                color={color}
-                sub={
-                  [s.time && (s.end ? `${s.time}–${s.end}` : s.time), s.event ? `🎟️ ${s.place.address ?? 'Evento'}` : s.place.kind].filter(Boolean).join(' · ') || fmtDay(d.date)
-                }
-                prev={d.stops[i - 1]}
-                onEdit={() => setEditing({ day: di, i })}
-              />
-            ))}
+            {dayItems(d).map((x, k, all) => {
+              if (x.kind !== 'stop') return null
+              const { s, i } = x
+              const dur = itemDur(x)
+              const prev = all
+                .slice(0, k)
+                .reverse()
+                .find((y) => y.kind === 'stop')
+              return (
+                <Post
+                  tripId={trip.id}
+                  key={s.id}
+                  s={s}
+                  n={k + 1}
+                  color={color}
+                  sub={
+                    [s.time && (dur ? `${s.time}–${fromMin(toMin(s.time)! + dur)}` : s.time), s.event ? `🎟️ ${s.place.address ?? 'Evento'}` : s.place.kind]
+                      .filter(Boolean)
+                      .join(' · ') || fmtDay(d.date)
+                  }
+                  prev={prev?.kind === 'stop' ? prev.s : undefined}
+                  onEdit={() => setEditing({ day: di, i })}
+                />
+              )
+            })}
           </section>
         )
       })}

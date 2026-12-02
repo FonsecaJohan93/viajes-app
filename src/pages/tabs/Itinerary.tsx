@@ -3,7 +3,7 @@ import { BLOCK_PRESETS, type Block, type Place, type Stop, type Trip } from '../
 import { updateTrip, useStore } from '../../lib/store'
 import * as api from '../../lib/api'
 import { VoteSheet, findBlock, leader } from './Vote'
-import { dayItems, dayPath, dayStart, datesBetween, fmtDay, syncDays, uid } from '../../lib/trip'
+import { dayItems, dayPath, dayStart, dayWarnings, datesBetween, fmtDay, fmtDur, fromMin, itemDur, moveItem, syncDays, toMin, uid } from '../../lib/trip'
 import { fmtKm, km, mapsPlaceUrl, mapsRouteUrl, travelHint } from '../../lib/geo'
 import PlaceSearch from '../../components/PlaceSearch'
 import LocationPicker from '../../components/LocationPicker'
@@ -31,9 +31,63 @@ function sortByTime(stops: Stop[]) {
   return [...stops].sort((a, b) => (a.time ?? '99').localeCompare(b.time ?? '99'))
 }
 
+/** Al cambiar la hora a mano, el elemento deja el orden manual y se acomoda por hora. */
+function unorder(t: Trip, id: string) {
+  for (const d of t.days) if (d.order) d.order = d.order.filter((x) => x !== id)
+}
+
+const DURS = [15, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 480]
+
+function DurSelect({ value, onChange, label = 'Duración' }: { value?: number; onChange: (m: number | undefined) => void; label?: string }) {
+  const opts = value && !DURS.includes(value) ? [...DURS, value].sort((a, b) => a - b) : DURS
+  return (
+    <Field label={label}>
+      <select className={inputClass} value={value ?? ''} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : undefined)}>
+        <option value="">Sin definir</option>
+        {opts.map((m) => (
+          <option key={m} value={m}>
+            {fmtDur(m)}
+          </option>
+        ))}
+      </select>
+    </Field>
+  )
+}
+
+/** Hora de inicio–fin para mostrar ("14:00–15:30"). */
+const range = (start?: string, dur?: number) => (start ? `${start}${dur ? `–${fromMin(toMin(start)! + dur)}` : ''}` : '')
+
+function Arrows({ onUp, onDown }: { onUp?: () => void; onDown?: () => void }) {
+  return (
+    <div className="flex flex-col self-center text-slate-400">
+      <button disabled={!onUp} onClick={onUp} className="px-1.5 py-0.5 leading-none disabled:opacity-20" aria-label="Subir">
+        ▲
+      </button>
+      <button disabled={!onDown} onClick={onDown} className="px-1.5 py-0.5 leading-none disabled:opacity-20" aria-label="Bajar">
+        ▼
+      </button>
+    </div>
+  )
+}
+
+/** Icono amarillo en la esquina cuando se cruza con el anterior. */
+function Warn({ text }: { text?: string }) {
+  if (!text) return null
+  return (
+    <span
+      title={text}
+      onClick={(e) => (e.stopPropagation(), alert(`⚠️ ${text}`))}
+      className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-amber-400 text-[11px] font-bold text-amber-950 shadow ring-2 ring-white"
+    >
+      !
+    </span>
+  )
+}
+
 export function StopEditor({ trip, loc, onClose }: { trip: Trip; loc: Loc; onClose: () => void }) {
   const s = listOf(trip, loc.day)[loc.i]
   const [time, setTime] = useState(s?.time ?? '')
+  const [dur, setDur] = useState<number | undefined>(s ? itemDur({ kind: 'stop', s, i: loc.i }) : undefined)
   const [notes, setNotes] = useState(s?.notes ?? '')
   const [day, setDay] = useState(loc.day)
   if (!s) return null
@@ -41,7 +95,10 @@ export function StopEditor({ trip, loc, onClose }: { trip: Trip; loc: Loc; onClo
   const save = () => {
     updateTrip(trip.id, (t) => {
       const st = listOf(t, loc.day)[loc.i]
+      if ((st.time ?? '') !== time) unorder(t, st.id)
       st.time = time || undefined
+      st.dur = dur
+      st.end = undefined
       st.notes = notes || undefined
       if (day !== loc.day) moveStop(t, loc, day)
       if (day >= 0) t.days[day].stops = sortByTime(t.days[day].stops)
@@ -83,6 +140,7 @@ export function StopEditor({ trip, loc, onClose }: { trip: Trip; loc: Loc; onClo
             </select>
           </Field>
         </div>
+        <DurSelect value={dur} onChange={setDur} label="¿Cuánto tiempo?" />
         <Field label="Notas">
           <textarea className={`${inputClass} min-h-20`} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Horario, precio, qué pedir…" />
         </Field>
@@ -176,15 +234,14 @@ export function CustomStopSheet({ trip, day, event, loc, onClose }: { trip: Trip
   const [name, setName] = useState(cur?.place.name ?? '')
   const [kind, setKind] = useState(cur && !cur.event ? (cur.place.kind ?? '') : '')
   const [time, setTime] = useState(cur?.time ?? '')
-  const [end, setEnd] = useState(cur?.end ?? '')
+  const [dur, setDur] = useState<number | undefined>(cur ? itemDur({ kind: 'stop', s: cur, i: 0 }) : undefined)
   const [link, setLink] = useState(cur?.link ?? '')
   const [notes, setNotes] = useState(cur?.notes ?? '')
   const [toDay, setToDay] = useState(loc?.day ?? day)
   const [where, setWhere] = useState<Place | undefined>(cur && !cur.place.noLoc ? cur.place : undefined)
   const [id] = useState(() => cur?.id ?? uid())
   const badLink = !!link.trim() && !/^https?:\/\//.test(link.trim())
-  const badEnd = isEvent && !!end && !!time && end <= time
-  const bad = !name.trim() || badEnd || badLink
+  const bad = !name.trim() || badLink
 
   const save = () => {
     const title = name.trim()
@@ -198,13 +255,14 @@ export function CustomStopSheet({ trip, day, event, loc, onClose }: { trip: Trip
       id,
       place,
       time: time || undefined,
-      end: isEvent ? end || undefined : undefined,
+      dur,
       event: isEvent || undefined,
       link: link.trim() || undefined,
       notes: notes.trim() || undefined,
       done: cur?.done,
     }
     updateTrip(trip.id, (t) => {
+      if ((cur?.time ?? '') !== time) unorder(t, id)
       const was = takeStop(t, id)
       const dst = listOf(t, toDay)
       dst.splice(was && was.day === toDay ? was.i : dst.length, 0, stop)
@@ -239,16 +297,10 @@ export function CustomStopSheet({ trip, day, event, loc, onClose }: { trip: Trip
           <Field label={isEvent ? 'Empieza' : 'Hora'}>
             <input type="time" className={inputClass} value={time} onChange={(e) => setTime(e.target.value)} />
           </Field>
-          {isEvent ? (
-            <Field label="Termina">
-              <input type="time" className={inputClass} value={end} onChange={(e) => setEnd(e.target.value)} />
-            </Field>
-          ) : (
-            <DaySelect trip={trip} value={toDay} onChange={setToDay} />
-          )}
+          <DurSelect value={dur} onChange={setDur} />
         </div>
-        {badEnd && <p className="text-sm text-red-700">Tiene que terminar después de empezar.</p>}
-        {isEvent && <DaySelect trip={trip} value={toDay} onChange={setToDay} />}
+        {time && dur ? <p className="-mt-2 text-xs text-slate-500">Termina a las {fromMin(toMin(time)! + dur)}</p> : null}
+        <DaySelect trip={trip} value={toDay} onChange={setToDay} />
         <Field label={isEvent ? 'Dónde es (opcional)' : 'Ubicación (opcional)'} hint="Con ubicación cuenta en las distancias del día y sale en el mapa.">
           <LocationPicker
             value={where}
@@ -433,6 +485,7 @@ function BlockSheet({ trip, day, block, onClose, onVote }: { trip: Trip; day: nu
     updateTrip(trip.id, (t) => {
       // conservar los votos que haya ahora (pudieron llegar mientras se editaba)
       const cur = findBlock(t, b.id)
+      if (cur && cur.block.from !== b.from) unorder(t, b.id)
       if (cur) t.days[cur.day].blocks = t.days[cur.day].blocks!.filter((x) => x.id !== b.id)
       const dst = t.days[toDay]
       dst.blocks = [...(dst.blocks ?? []), { ...b, title: b.title.trim(), to: b.to || undefined, options: cur?.block.options }].sort((x, y) => x.from.localeCompare(y.from))
@@ -512,34 +565,74 @@ function Leg({ from, to, color }: { from?: From; to: Place; color: string }) {
   )
 }
 
-function BlockRow({ b, prev, color, onOpen }: { b: Block; prev?: From; color: string; onOpen: () => void }) {
+function BlockRow({
+  b,
+  n,
+  prev,
+  color,
+  warn,
+  onOpen,
+  onUp,
+  onDown,
+}: {
+  b: Block
+  n: number
+  prev?: From
+  color: string
+  warn?: string
+  onOpen: () => void
+  onUp?: () => void
+  onDown?: () => void
+}) {
   return (
     <>
       {b.place && <Leg from={prev} to={b.place} color={color} />}
-      <button onClick={onOpen} className="my-1.5 flex w-full items-center gap-3 rounded-xl bg-slate-100 px-2 py-2 text-left text-sm active:bg-slate-200">
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center text-base">{b.icon ?? '⏳'}</span>
-        <span className="font-medium text-slate-500">
-          {b.from}
-          {b.to ? `–${b.to}` : ''}
-        </span>
-        <span className="min-w-0 flex-1 text-slate-700">
-          <span className="block truncate">{b.title}</span>
-          {b.place && b.place.name !== b.title && <span className="block truncate text-xs text-slate-500">📍 {b.place.name}</span>}
-          {b.options?.length ? (
-            <span className="block truncate text-xs text-violet-700">
-              🗳️ {b.options.length} {b.options.length === 1 ? 'plan' : 'planes'}
-              {leader(b) ? ` · va ganando ${leader(b)!.title}` : ' · sin votos'}
+      <div className="my-1.5 flex items-center gap-3">
+        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-200 text-xs font-bold text-slate-600">{n}</div>
+        <button onClick={onOpen} className="relative flex min-w-0 flex-1 items-center gap-2 rounded-xl bg-slate-100 px-2.5 py-2 text-left text-sm active:bg-slate-200">
+          <Warn text={warn} />
+          <span className="shrink-0 text-base">{b.icon ?? '⏳'}</span>
+          <span className="min-w-0 flex-1 text-slate-700">
+            <span className="block truncate">
+              <span className="mr-1.5 font-medium text-slate-500">{range(b.from, itemDur({ kind: 'block', b }))}</span>
+              {b.title}
             </span>
-          ) : null}
-        </span>
-        {b.options?.length ? <span className="shrink-0 rounded-full bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-700">Votar</span> : null}
-        {!b.options?.length && b.place && <span className="shrink-0 text-xs">📍</span>}
-      </button>
+            {b.place && b.place.name !== b.title && <span className="block truncate text-xs text-slate-500">📍 {b.place.name}</span>}
+            {b.options?.length ? (
+              <span className="block truncate text-xs text-violet-700">
+                🗳️ {b.options.length} {b.options.length === 1 ? 'plan' : 'planes'}
+                {leader(b) ? ` · va ganando ${leader(b)!.title}` : ' · sin votos'}
+              </span>
+            ) : null}
+            {warn && <span className="block truncate text-xs text-amber-700">⚠️ {warn}</span>}
+          </span>
+          {b.options?.length ? <span className="shrink-0 rounded-full bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-700">Votar</span> : null}
+        </button>
+        <Arrows onUp={onUp} onDown={onDown} />
+      </div>
     </>
   )
 }
 
-function StopRow({ s, n, color, prev, onOpen, onUp, onDown }: { s: Stop; n: number; color: string; prev?: From; onOpen: () => void; onUp?: () => void; onDown?: () => void }) {
+function StopRow({
+  s,
+  n,
+  color,
+  prev,
+  warn,
+  onOpen,
+  onUp,
+  onDown,
+}: {
+  s: Stop
+  n: number
+  color: string
+  prev?: From
+  warn?: string
+  onOpen: () => void
+  onUp?: () => void
+  onDown?: () => void
+}) {
   return (
     <>
       <Leg from={prev} to={s.place} color={color} />
@@ -547,14 +640,10 @@ function StopRow({ s, n, color, prev, onOpen, onUp, onDown }: { s: Stop; n: numb
         <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" style={{ background: color }}>
           {n}
         </div>
-        <button onClick={onOpen} className="min-w-0 flex-1 text-left active:opacity-70">
-          <div className="font-medium leading-snug">
-            {s.time && (
-              <span className="mr-1.5 text-accent">
-                {s.time}
-                {s.end ? `–${s.end}` : ''}
-              </span>
-            )}
+        <button onClick={onOpen} className="relative min-w-0 flex-1 text-left active:opacity-70">
+          <Warn text={warn} />
+          <div className="pr-3 font-medium leading-snug">
+            {s.time && <span className="mr-1.5 text-accent">{range(s.time, itemDur({ kind: 'stop', s, i: 0 }))}</span>}
             {s.event && '🎟️ '}
             {s.place.name}
           </div>
@@ -567,21 +656,16 @@ function StopRow({ s, n, color, prev, onOpen, onUp, onDown }: { s: Stop; n: numb
               Boletas / info ↗
             </a>
           )}
+          {!s.time && s.dur ? <div className="text-xs text-slate-500">⏱️ {fmtDur(s.dur)}</div> : null}
           {s.notes && <div className="mt-0.5 text-sm text-slate-600">📝 {s.notes}</div>}
+          {warn && <div className="mt-0.5 text-xs text-amber-700">⚠️ {warn}</div>}
         </button>
         {s.place.photo && (
           <button onClick={onOpen} className="shrink-0">
             <img src={s.place.photo} alt="" loading="lazy" className="h-12 w-12 rounded-lg object-cover" onError={(e) => (e.currentTarget.style.display = 'none')} />
           </button>
         )}
-        <div className="flex flex-col text-slate-400">
-          <button disabled={!onUp} onClick={onUp} className="px-1.5 leading-none disabled:opacity-20" aria-label="Subir">
-            ▲
-          </button>
-          <button disabled={!onDown} onClick={onDown} className="px-1.5 leading-none disabled:opacity-20" aria-label="Bajar">
-            ▼
-          </button>
-        </div>
+        <Arrows onUp={onUp} onDown={onDown} />
       </div>
     </>
   )
@@ -621,12 +705,7 @@ export default function Itinerary({ trip }: { trip: Trip }) {
   const [eventDay, setEventDay] = useState<number | null>(null)
   const [baseEdit, setBaseEdit] = useState(false)
   const openBlock = (day: number, b: Block) => (b.options?.length ? setVoting(b.id) : setBlockEdit({ day, block: b }))
-  const swap = (day: number, i: number, j: number) =>
-    updateTrip(trip.id, (t) => {
-      const l = listOf(t, day)
-      ;[l[i], l[j]] = [l[j], l[i]]
-      return t
-    })
+  const move = (di: number, id: string, dir: -1 | 1) => updateTrip(trip.id, (t) => (moveItem(t.days[di], id, dir), t))
 
   return (
     <div className="space-y-4">
@@ -678,6 +757,8 @@ export default function Itinerary({ trip }: { trip: Trip }) {
         const route = mapsRouteUrl(path)
         const start = dayStart(trip, di)
         const last1 = di === trip.days.length - 1
+        const items = dayItems(d)
+        const warns = dayWarnings(d)
         // lugar anterior con coordenadas (parada o franja con lugar) para medir distancias
         let last: From | undefined = start
           ? { ...start, label: di === 0 ? `🛬 desde ${start.name}` : '🛏️ desde el alojamiento' }
@@ -730,26 +811,24 @@ export default function Itinerary({ trip }: { trip: Trip }) {
               </button>
             )}
             {d.stops.length === 0 && !d.blocks?.length && <p className="mb-2 text-sm text-slate-400">Día libre. Agrega lugares o franjas de horario.</p>}
-            {dayItems(d).map((x) => {
+            {items.map((x, k) => {
               const prev = last
+              const id = x.kind === 'stop' ? x.s.id : x.b.id
+              const nav = {
+                n: k + 1,
+                color,
+                prev,
+                warn: warns.get(id),
+                onUp: k > 0 ? () => move(di, id, -1) : undefined,
+                onDown: k < items.length - 1 ? () => move(di, id, 1) : undefined,
+              }
               if (x.kind === 'block') {
                 if (x.b.place) last = x.b.place
-                return <BlockRow key={x.b.id} b={x.b} prev={prev} color={color} onOpen={() => openBlock(di, x.b)} />
+                return <BlockRow key={id} b={x.b} {...nav} onOpen={() => openBlock(di, x.b)} />
               }
               const { s, i } = x
               if (!s.place.noLoc) last = s.place
-              return (
-                <StopRow
-                  key={s.id}
-                  s={s}
-                  n={i + 1}
-                  color={color}
-                  prev={prev}
-                  onOpen={() => setEditing({ day: di, i })}
-                  onUp={i > 0 ? () => swap(di, i, i - 1) : undefined}
-                  onDown={i < d.stops.length - 1 ? () => swap(di, i, i + 1) : undefined}
-                />
-              )
+              return <StopRow key={id} s={s} {...nav} onOpen={() => setEditing({ day: di, i })} />
             })}
             {last1 && trip.departPlace && <Leg from={last} to={trip.departPlace} color={color} />}
             {last1 && (trip.departTime || trip.departPlace) && (

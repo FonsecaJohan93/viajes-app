@@ -66,6 +66,10 @@ function cleanStop(v: unknown): Stop | null {
     place,
     time: str(s.time, 5),
     end: hhmm(s.end),
+    dur: (() => {
+      const n = num(s.dur)
+      return n !== undefined && n > 0 && n <= 1440 ? Math.round(n) : undefined
+    })(),
     event: s.event === true || undefined,
     link: link && /^https?:\/\//.test(link) ? link : undefined,
     notes: str(s.notes, 1000),
@@ -78,7 +82,14 @@ function cleanDay(v: unknown): Day | null {
   const dt = date(d?.date)
   if (!d || !dt) return null
   const blocks = arr(d.blocks, cleanBlock, 30)
-  return strip({ date: dt.slice(0, 10), title: str(d.title, 80), stops: arr(d.stops, cleanStop, 60), blocks: blocks.length ? blocks : undefined })
+  const order = arr(d.order, (x) => str(x, 40) ?? null, 120)
+  return strip({
+    date: dt.slice(0, 10),
+    title: str(d.title, 80),
+    stops: arr(d.stops, cleanStop, 60),
+    blocks: blocks.length ? blocks : undefined,
+    order: order.length ? order : undefined,
+  })
 }
 
 function cleanExpense(v: unknown): Expense | null {

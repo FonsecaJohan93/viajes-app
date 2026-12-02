@@ -22,8 +22,10 @@ export interface Stop {
   place: Place
   /** "09:30" */
   time?: string
-  /** Hora de fin (eventos) */
+  /** Hora de fin (eventos viejos; ahora se usa dur) */
   end?: string
+  /** Duración en minutos */
+  dur?: number
   /** Es un evento (concierto, partido, desfile…): place.name es el nombre del evento */
   event?: boolean
   /** Enlace del evento (boletas, información) */
@@ -74,6 +76,8 @@ export interface Day {
   title?: string
   stops: Stop[]
   blocks?: Block[]
+  /** Orden elegido a mano (ids de paradas y franjas). Lo que no esté aquí se acomoda por hora. */
+  order?: string[]
 }
 
 export const EXPENSE_CATS = ['transporte', 'alojamiento', 'comida', 'actividades', 'compras', 'otros'] as const

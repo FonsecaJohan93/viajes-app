@@ -62,8 +62,8 @@ export default function MapTab({ trip }: { trip: Trip }) {
       if (day !== 'all' && day !== di) return
       const color = DAY_COLORS[di % DAY_COLORS.length]
       // en el orden del día (franjas con lugar entre las paradas) para que la línea siga el recorrido
-      dayItems(d).forEach((x) => {
-        if (x.kind === 'stop' && !x.s.place.noLoc) out.push({ ...x.s.place, label: `Día ${di + 1} · ${x.i + 1}. ${x.s.place.name}`, text: String(x.i + 1), color, group: `d${di}` })
+      dayItems(d).forEach((x, k) => {
+        if (x.kind === 'stop' && !x.s.place.noLoc) out.push({ ...x.s.place, label: `Día ${di + 1} · ${k + 1}. ${x.s.place.name}`, text: String(k + 1), color, group: `d${di}` })
         else if (x.kind === 'block' && x.b.place)
           out.push({ ...x.b.place, label: `Día ${di + 1} · ${x.b.from} ${x.b.icon ?? ''} ${x.b.title}`, text: x.b.icon ?? '⏳', color, group: `d${di}` })
       })

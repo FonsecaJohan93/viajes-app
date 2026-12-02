@@ -96,8 +96,8 @@ export function balances(ex: Expense[], currency: string, members: string[]): Re
 
 export type DayItem = { kind: 'stop'; s: Stop; i: number } | { kind: 'block'; b: Block }
 
-/** Orden del día: cada franja va antes del primer lugar con hora igual o posterior; las demás al final. */
-export function dayItems(d: Day): DayItem[] {
+/** Orden por hora: cada franja va antes del primer lugar con hora igual o posterior; las demás al final. */
+function byTime(d: Day): DayItem[] {
   let left = [...(d.blocks ?? [])].sort((a, b) => a.from.localeCompare(b.from))
   const out: DayItem[] = []
   d.stops.forEach((s, i) => {
@@ -108,6 +108,106 @@ export function dayItems(d: Day): DayItem[] {
     out.push({ kind: 'stop', s, i })
   })
   return [...out, ...left.map((b) => ({ kind: 'block' as const, b }))]
+}
+
+export const itemId = (x: DayItem) => (x.kind === 'stop' ? x.s.id : x.b.id)
+
+/**
+ * Orden del día. Si el usuario ordenó a mano (`d.order`), se respeta; lo nuevo
+ * se mete por hora (antes del primero que empiece después) o al final si no tiene hora.
+ */
+export function dayItems(d: Day): DayItem[] {
+  const all = byTime(d)
+  if (!d.order?.length) return all
+  const pos = new Map(d.order.map((id, k) => [id, k]))
+  const out = all.filter((x) => pos.has(itemId(x))).sort((a, b) => pos.get(itemId(a))! - pos.get(itemId(b))!)
+  for (const x of all.filter((y) => !pos.has(itemId(y)))) {
+    const m = toMin(itemStart(x))
+    const k = m === undefined ? -1 : out.findIndex((y) => (toMin(itemStart(y)) ?? -1) > m)
+    out.splice(k < 0 ? out.length : k, 0, x)
+  }
+  return out
+}
+
+/** "HH:MM" → minutos del día */
+export const toMin = (h?: string) => (h && /^\d\d:\d\d$/.test(h) ? Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5)) : undefined)
+/** minutos → "HH:MM" (se queda en el mismo día) */
+export const fromMin = (m: number) => {
+  const x = Math.max(0, Math.min(23 * 60 + 59, Math.round(m)))
+  return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`
+}
+export const fmtDur = (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`)
+
+export const itemStart = (x: DayItem) => (x.kind === 'stop' ? x.s.time : x.b.from)
+
+/** Duración en minutos (paradas: dur o fin−inicio; franjas: hasta−desde). */
+export function itemDur(x: DayItem): number | undefined {
+  if (x.kind === 'stop') {
+    if (x.s.dur) return x.s.dur
+    const a = toMin(x.s.time)
+    const b = toMin(x.s.end)
+    return a !== undefined && b !== undefined && b > a ? b - a : undefined
+  }
+  const a = toMin(x.b.from)
+  const b = toMin(x.b.to)
+  return a !== undefined && b !== undefined && b > a ? b - a : undefined
+}
+
+export const itemEnd = (x: DayItem) => {
+  const a = toMin(itemStart(x))
+  const d = itemDur(x)
+  return a !== undefined && d !== undefined ? a + d : undefined
+}
+
+/** Cambia la hora de inicio conservando la duración. */
+function setStart(x: DayItem, h: string) {
+  const d = itemDur(x)
+  if (x.kind === 'stop') {
+    x.s.time = h
+    if (d !== undefined) x.s.dur = d
+    x.s.end = undefined
+  } else {
+    x.b.from = h
+    x.b.to = d !== undefined ? fromMin(toMin(h)! + d) : x.b.to
+  }
+}
+
+/**
+ * Sube (-1) o baja (+1) un elemento del día. Los dos que se cruzan intercambian
+ * horario: el que queda primero toma la hora del otro y el segundo empieza
+ * cuando termina el primero (según su duración).
+ */
+export function moveItem(d: Day, id: string, dir: -1 | 1): void {
+  const items = dayItems(d)
+  const k = items.findIndex((x) => itemId(x) === id)
+  const j = k + dir
+  if (k < 0 || j < 0 || j >= items.length) return
+  const [first, second] = k < j ? [items[k], items[j]] : [items[j], items[k]]
+  const start = itemStart(first)
+  items[Math.min(k, j)] = second
+  items[Math.max(k, j)] = first
+  if (start) {
+    setStart(second, start)
+    const d2 = itemDur(second)
+    if (d2 !== undefined) setStart(first, fromMin(toMin(start)! + d2))
+  }
+  d.order = items.map(itemId)
+}
+
+/** Avisos: elementos que empiezan antes de que termine el anterior con hora y duración. */
+export function dayWarnings(d: Day): Map<string, string> {
+  const out = new Map<string, string>()
+  let prev: { end: number; name: string } | undefined
+  for (const x of dayItems(d)) {
+    const a = toMin(itemStart(x))
+    if (a === undefined) continue
+    if (prev && a < prev.end) out.set(itemId(x), `Empieza antes de que termine «${prev.name}» (${fromMin(prev.end)})`)
+    const e = itemEnd(x)
+    const name = x.kind === 'stop' ? x.s.place.name : x.b.title
+    const end = e ?? a
+    if (!prev || end >= prev.end) prev = { end, name }
+  }
+  return out
 }
 
 /** Los lugares del día en orden (paradas + franjas con lugar), para distancias, mapa y ruta. */
