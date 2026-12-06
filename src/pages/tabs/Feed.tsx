@@ -6,7 +6,7 @@ import { dayItems, fmtDay, fromMin, itemDur, toMin } from '../../lib/trip'
 import { fmtKm, km, mapsPlaceUrl } from '../../lib/geo'
 import { DAY_COLORS } from '../../components/TripMap'
 import { Button, Empty } from '../../components/ui'
-import { StopEditor, fetchPhotos, type Loc } from './Itinerary'
+import { StopEditor, fetchPhotos, photoTargets, type Loc } from './Itinerary'
 
 const IDEA_COLOR = '#64748b'
 
@@ -94,7 +94,7 @@ export default function Feed({ trip }: { trip: Trip }) {
   const [filter, setFilter] = useState<number | 'all' | 'ideas'>('all')
   const [editing, setEditing] = useState<Loc | null>(null)
   const [progress, setProgress] = useState<string | null>(null)
-  const missing = [...trip.days.flatMap((d) => d.stops), ...trip.ideas].filter((s) => !s.place.photo).length
+  const missing = photoTargets(trip).length
   const total = trip.days.reduce((n, d) => n + d.stops.length, 0) + trip.ideas.length
 
   const getAll = async () => {
@@ -139,7 +139,7 @@ export default function Feed({ trip }: { trip: Trip }) {
             <span className="text-slate-600">📷 {progress}</span>
           ) : (
             <Button size="sm" variant="ghost" onClick={getAll}>
-              📷 Traer fotos que faltan ({missing})
+              📷 Fotos de Google para los lugares ({missing})
             </Button>
           )}
         </div>

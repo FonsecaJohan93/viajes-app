@@ -64,6 +64,12 @@ type TripRes = { trip: Trip; people: People }
 export const login = (username: string, password: string) => call<Session>('/api/login', send('POST', { username, password }))
 export const register = (username: string, password: string, name: string, invite: string) => call<Session>('/api/register', send('POST', { username, password, name, invite }))
 
+/** Id de cliente de Google ('' = entrar con Google no está activado). */
+export const googleClientId = () => call<{ clientId: string }>('/api/google').then((r) => r.clientId)
+export type GoogleRes = (Session & { isNew?: boolean; nuevo?: undefined }) | { nuevo: true; name: string; email: string }
+/** Entrar con Google. mode 'link' une el Google a la sesión abierta; 'create' crea cuenta nueva. */
+export const googleLogin = (credential: string, mode?: 'link' | 'create') => call<GoogleRes>('/api/google', send('POST', { credential, mode }))
+
 export const fetchProfile = () => call<{ profile: Profile }>('/api/me').then((r) => r.profile)
 export const saveProfile = (p: { name?: string; home?: Place | null }) => call<{ profile: Profile }>('/api/me', send('PUT', p)).then((r) => r.profile)
 

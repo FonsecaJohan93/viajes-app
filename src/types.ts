@@ -184,4 +184,6 @@ export interface Profile {
   name: string
   /** Lugar de origen: desde aquí se miden las distancias iniciales */
   home?: Place
+  /** Correo de la cuenta de Google unida (true si no se sabe el correo) */
+  google?: string | true
 }

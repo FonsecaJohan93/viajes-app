@@ -1,5 +1,7 @@
 import { useState } from 'react'
-import { saveProfile, signOut, useStore } from '../lib/store'
+import { refresh, saveProfile, signOut, useStore } from '../lib/store'
+import * as api from '../lib/api'
+import { GoogleButton } from '../components/GoogleButton'
 import PlaceSearch from '../components/PlaceSearch'
 import { Button, Card, ErrorBox, Field, Header, inputClass } from '../components/ui'
 
@@ -52,6 +54,33 @@ export default function Profile() {
                 void run({ home })
               }}
             />
+          )}
+        </Card>
+        <Card>
+          <h2 className="font-semibold">Entrar con Google</h2>
+          {profile?.google ? (
+            <p className="mt-1 text-sm text-slate-600">
+              ✅ Unido a {profile.google === true ? 'tu cuenta de Google' : <b>{profile.google}</b>}. Puedes entrar con Google o con tu usuario y contraseña.
+            </p>
+          ) : (
+            <>
+              <p className="mb-3 mt-1 text-sm text-slate-600">Une tu cuenta de Google y la próxima vez entras con un toque, sin contraseña.</p>
+              <GoogleButton
+                divider={false}
+                text="signin_with"
+                onCredential={async (c) => {
+                  setError(null)
+                  try {
+                    await api.googleLogin(c, 'link')
+                    await refresh()
+                    setSaved(true)
+                    setTimeout(() => setSaved(false), 1500)
+                  } catch (e) {
+                    setError((e as Error).message)
+                  }
+                }}
+              />
+            </>
           )}
         </Card>
         {saved && <p className="text-center text-sm text-emerald-700">Guardado ✓</p>}

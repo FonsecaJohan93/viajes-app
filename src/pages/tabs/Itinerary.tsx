@@ -3,6 +3,7 @@ import { BLOCK_PRESETS, type Block, type Place, type Stop, type Trip } from '../
 import { updateTrip, useStore } from '../../lib/store'
 import * as api from '../../lib/api'
 import { VoteSheet, findBlock, leader } from './Vote'
+import ProposeSheet from './Propose'
 import { dayItems, dayPath, dayStart, dayWarnings, datesBetween, fmtDay, fmtDur, fromMin, itemDur, moveItem, syncDays, toMin, uid } from '../../lib/trip'
 import { fmtKm, km, mapsPlaceUrl, mapsRouteUrl, travelHint } from '../../lib/geo'
 import PlaceSearch from '../../components/PlaceSearch'
@@ -672,13 +673,21 @@ function StopRow({
 }
 
 /** Busca foto (Google con clave, si no Wikipedia) para los lugares que no tienen. */
+/** Foto sacada de Wikipedia (se puede cambiar por una de Google). */
+export const isWikiPhoto = (u?: string) => !!u && /wikimedia\.org|wikipedia\.org/.test(u)
+
+/** Lugares a los que les falta foto o tienen una de Wikipedia. */
+export const photoTargets = (trip: Trip) => [...trip.days.flatMap((d) => d.stops), ...trip.ideas].filter((s) => !s.place.noLoc && (!s.place.photo || isWikiPhoto(s.place.photo)))
+
+/** Busca foto (Google con clave, si no Wikipedia) para los que no tienen, y cambia las de Wikipedia por Google si hay. */
 export async function fetchPhotos(trip: Trip, onProgress: (done: number, total: number) => void) {
-  const missing = [...trip.days.flatMap((d) => d.stops), ...trip.ideas].filter((s) => !s.place.photo)
+  const missing = photoTargets(trip)
   let found = 0
   for (const [i, st] of missing.entries()) {
     onProgress(i, missing.length)
     const photo = await api.placePhoto(st.place).catch(() => null)
-    if (!photo) continue
+    // a una que ya tenía foto de Wikipedia solo se le cambia si llega una de Google
+    if (!photo || (st.place.photo && isWikiPhoto(photo))) continue
     found++
     updateTrip(trip.id, (t) => {
       for (const x of [...t.days.flatMap((d) => d.stops), ...t.ideas]) if (x.id === st.id) x.place.photo = photo
@@ -695,7 +704,7 @@ export default function Itinerary({ trip }: { trip: Trip }) {
   const [renaming, setRenaming] = useState<number | null>(null)
   const [dates, setDates] = useState(false)
   const [photos, setPhotos] = useState<string | null>(null)
-  const noPhoto = [...trip.days.flatMap((d) => d.stops), ...trip.ideas].filter((s) => !s.place.photo).length
+  const noPhoto = photoTargets(trip).length
   const getPhotos = async () => {
     const r = await fetchPhotos(trip, (i, n) => setPhotos(`Buscando fotos… ${i + 1} de ${n}`))
     setPhotos(r.found ? `Listo: ${r.found} ${r.found === 1 ? 'foto nueva' : 'fotos nuevas'}.` : 'No encontré fotos nuevas.')
@@ -704,6 +713,7 @@ export default function Itinerary({ trip }: { trip: Trip }) {
   const [voting, setVoting] = useState<string | null>(null)
   const [eventDay, setEventDay] = useState<number | null>(null)
   const [baseEdit, setBaseEdit] = useState(false)
+  const [proposing, setProposing] = useState<number | null>(null)
   const openBlock = (day: number, b: Block) => (b.options?.length ? setVoting(b.id) : setBlockEdit({ day, block: b }))
   const move = (di: number, id: string, dir: -1 | 1) => updateTrip(trip.id, (t) => (moveItem(t.days[di], id, dir), t))
 
@@ -745,7 +755,7 @@ export default function Itinerary({ trip }: { trip: Trip }) {
             <span className="text-slate-600">📷 {photos}</span>
           ) : (
             <Button size="sm" variant="ghost" onClick={getPhotos}>
-              📷 Traer fotos de los lugares ({noPhoto})
+              📷 Fotos de Google para los lugares ({noPhoto})
             </Button>
           )}
         </div>
@@ -858,6 +868,9 @@ export default function Itinerary({ trip }: { trip: Trip }) {
               <Button size="sm" variant="ghost" onClick={() => setBlockEdit({ day: di })}>
                 + Franja
               </Button>
+              <Button size="sm" variant="ghost" onClick={() => setProposing(di)}>
+                ✨ Proponer
+              </Button>
               {route && (
                 <a href={route} target="_blank" rel="noreferrer" className="rounded-lg bg-panel px-2.5 py-1.5 text-xs font-semibold text-slate-700">
                   🧭 Ruta del día
@@ -920,6 +933,7 @@ export default function Itinerary({ trip }: { trip: Trip }) {
       )}
       {eventDay !== null && <CustomStopSheet trip={trip} day={eventDay} event onClose={() => setEventDay(null)} />}
       {baseEdit && <BaseSheet trip={trip} onClose={() => setBaseEdit(false)} />}
+      {proposing !== null && <ProposeSheet trip={trip} day={proposing} onClose={() => setProposing(null)} />}
       {dates && <DatesSheet trip={trip} onClose={() => setDates(false)} />}
       {editing && <StopEditor trip={trip} loc={editing} onClose={() => setEditing(null)} />}
       {adding !== null && <AddPlaceSheet trip={trip} day={adding} onClose={() => setAdding(null)} />}

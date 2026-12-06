@@ -10,6 +10,8 @@ const TOKEN_DAYS = 90
 
 export const users = () => getStore({ name: 'users', consistency: 'strong' })
 export const trips = () => getStore({ name: 'trips', consistency: 'strong' })
+/** Id de Google → usuario de Rumbo */
+export const googleIds = () => getStore({ name: 'google', consistency: 'strong' })
 
 export interface UserRecord {
   username: string
@@ -17,6 +19,10 @@ export interface UserRecord {
   hash: string
   name?: string
   home?: Place
+  /** Correo (de Google) */
+  email?: string
+  /** Id fijo de la cuenta de Google unida. Si entró solo con Google, salt y hash quedan vacíos. */
+  google?: string
   createdAt: string
 }
 
@@ -31,6 +37,7 @@ export function hashPassword(password: string, salt = randomBytes(16).toString('
 }
 
 export function checkPassword(password: string, rec: UserRecord): boolean {
+  if (!rec.salt || !rec.hash) return false // cuenta creada con Google, sin contraseña
   const { hash } = hashPassword(password, rec.salt)
   return timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(rec.hash, 'hex'))
 }

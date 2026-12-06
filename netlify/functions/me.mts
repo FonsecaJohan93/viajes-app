@@ -21,7 +21,7 @@ export default async (req: Request) => {
     await users().setJSON(username, rec)
   } else if (req.method !== 'GET') return json({ error: 'Método no permitido' }, 405)
 
-  return json({ profile: { username, name: rec.name ?? username, home: rec.home } })
+  return json({ profile: { username, name: rec.name ?? username, home: rec.home, google: rec.google ? (rec.email ?? true) : undefined } })
 }
 
 export const config: Config = { path: '/api/me' }
