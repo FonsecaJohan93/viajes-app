@@ -35,5 +35,5 @@ Igual que `../gym-app` y `../alabanza-app`: React 19 + TS + Vite + Tailwind v4 +
 En vivo en https://rumbo-viajes-johan.netlify.app (sitio Netlify `rumbo-viajes-johan`, equipo `jefonsecar`). Repo **público** `FonsecaJohan93/viajes-app` (el usuario lo eligió igual que gym-app; LICENSE de todos los derechos reservados). Deploy = commit + push a `main` (agrupar cambios: cada deploy gasta créditos). Env en Netlify: `AUTH_SECRET`, `INVITE_CODE` (el de producción está solo en Netlify y en `.env` local como `PROD_INVITE_CODE`; **nunca escribirlo en el repo**; el `viajeros` de `.env.example` es solo para local).
 
 ## Pendiente / ideas
-- Clave de Google Places (la pone el usuario en Netlify; tiene costo por uso en Google Cloud).
+- Clave de Google Places: el usuario la creó (proyecto Rumbo en Google Cloud, restringida a Places API (New), alerta de presupuesto US$1; el límite de inversión de Google no cubre Places). Tope propio en `places.mts`: `spend()` cuenta llamadas por día (hora Colombia) en el store `usage`, 200/día (`GOOGLE_DAILY_LIMIT`); al llegar o si Google falla, `googleOr` usa OpenStreetMap/Wikipedia.
 - Distancias son en línea recta con estimado; rutas reales = botón a Google Maps.

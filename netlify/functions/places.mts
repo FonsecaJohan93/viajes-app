@@ -1,4 +1,5 @@
 import type { Config } from '@netlify/functions'
+import { getStore } from '@netlify/blobs'
 import { json, userFromRequest } from '../lib/auth.mts'
 import type { Place } from '../../src/types.ts'
 import { coordsFromText, nameFromMapsUrl } from '../../src/lib/trip.ts'
@@ -18,7 +19,36 @@ const UA = {
   'User-Agent': 'Rumbo-viajes/0.1 (app personal de planeación de viajes)',
 }
 
-async function google(key: string, textQuery: string, lat?: number, lon?: number, photos = 6): Promise<Place[]> {
+// Tope diario de llamadas a Google (búsqueda + cada foto cuentan una). Al llegar, se usa
+// OpenStreetMap/Wikipedia hasta el día siguiente (hora de Colombia). GOOGLE_DAILY_LIMIT lo cambia.
+const LIMIT = Number(Netlify.env.get('GOOGLE_DAILY_LIMIT')) || 200
+const today = () => new Date(Date.now() - 5 * 3600_000).toISOString().slice(0, 10)
+
+/** Aparta n llamadas del cupo del día. false = ya no hay cupo. */
+async function spend(n = 1): Promise<boolean> {
+  const store = getStore({ name: 'usage', consistency: 'strong' })
+  const k = `google:${today()}`
+  const used = Number((await store.get(k).catch(() => null)) ?? 0)
+  if (used + n > LIMIT) return false
+  await store.set(k, String(used + n)).catch(() => null)
+  return true
+}
+
+/** Google si hay clave, cupo y responde; si no, el plan B gratis. */
+async function googleOr(
+  key: string | undefined,
+  run: (key: string) => Promise<Place[]>,
+  fallback: () => Promise<Place[]>,
+): Promise<{ places: Place[]; provider: 'google' | 'libre' }> {
+  if (key) {
+    const g = await run(key).catch((e) => (console.warn('Google Places:', (e as Error).message), null))
+    if (g) return { places: g, provider: 'google' }
+  }
+  return { places: await fallback(), provider: 'libre' }
+}
+
+async function google(key: string, textQuery: string, lat?: number, lon?: number, photos = 4): Promise<Place[]> {
+  if (!(await spend(1))) throw new Error('tope diario alcanzado')
   const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
     method: 'POST',
     headers: {
@@ -50,7 +80,7 @@ async function google(key: string, textQuery: string, lat?: number, lon?: number
     list.map(async (p, i): Promise<Place> => {
       let photo: string | undefined
       // La foto se pide aquí para no exponer la clave: Google devuelve una URL pública
-      if (i < photos && p.photos?.[0]?.name) {
+      if (i < photos && p.photos?.[0]?.name && (await spend(1))) {
         const r = await fetch(`https://places.googleapis.com/v1/${p.photos[0].name}/media?maxWidthPx=480&skipHttpRedirect=true&key=${key}`).catch(() => null)
         photo = r?.ok ? ((await r.json()) as { photoUri?: string }).photoUri : undefined
       }
@@ -250,7 +280,13 @@ async function fromLink(raw: string, key?: string, lat?: number, lon?: number): 
     return { ...rev, name: name ?? rev?.name ?? 'Lugar marcado', kind: undefined, ...c, url: raw.trim(), source: 'manual' }
   }
   if (!name) return null
-  const [hit] = key ? await google(key, name, lat, lon, 1) : await nominatim(name, lat, lon)
+  const [hit] = (
+    await googleOr(
+      key,
+      (k) => google(k, name, lat, lon, 1),
+      () => nominatim(name, lat, lon),
+    )
+  ).places
   return hit ? { ...hit, url: raw.trim() } : null
 }
 
@@ -328,15 +364,21 @@ export default async (req: Request) => {
     }
     if (sp.get('suggest')) {
       if (lat === undefined || lon === undefined || isNaN(lat) || isNaN(lon)) return json({ error: 'Falta el destino' }, 400)
-      const places = key ? await google(key, `principales atracciones turísticas${city ? ` en ${city}` : ''}`, lat, lon, 12) : await wikiSuggest(lat, lon, city)
-      return json({ places, provider })
+      return json(
+        await googleOr(
+          key,
+          (k) => google(k, `principales atracciones turísticas${city ? ` en ${city}` : ''}`, lat, lon, 12),
+          () => wikiSuggest(lat, lon, city),
+        ),
+      )
     }
     if (!q || q.length < 2) return json({ places: [], provider })
-    const places = key ? await google(key, q, lat, lon) : await nominatim(q, lat, lon)
-    return json({
-      places: places.filter((p) => isFinite(p.lat) && isFinite(p.lon)),
-      provider,
-    })
+    const r = await googleOr(
+      key,
+      (k) => google(k, q, lat, lon),
+      () => nominatim(q, lat, lon),
+    )
+    return json({ places: r.places.filter((p) => isFinite(p.lat) && isFinite(p.lon)), provider: r.provider })
   } catch (e) {
     return json({ error: `No se pudo buscar: ${(e as Error).message}` }, 502)
   }
