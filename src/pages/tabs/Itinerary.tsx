@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { BLOCK_PRESETS, type Block, type Place, type Stop, type Trip } from '../../types'
+import { BLOCK_PRESETS, type Block, type Day, type Place, type Stop, type Trip } from '../../types'
 import { updateTrip, useStore } from '../../lib/store'
 import * as api from '../../lib/api'
 import { VoteSheet, findBlock, leader } from './Vote'
 import ProposeSheet from './Propose'
-import { dayItems, dayPath, dayStart, dayWarnings, datesBetween, fmtDay, fmtDur, fromMin, itemDur, moveItem, syncDays, toMin, uid } from '../../lib/trip'
+import { dayItems, dayPath, dayStart, dayWarnings, datesBetween, fmtDay, fmtDur, fromMin, itemDur, moveDay, moveItem, syncDays, toMin, uid } from '../../lib/trip'
 import { fmtKm, km, mapsPlaceUrl, mapsRouteUrl, travelHint } from '../../lib/geo'
 import PlaceSearch from '../../components/PlaceSearch'
 import LocationPicker from '../../components/LocationPicker'
@@ -355,6 +355,67 @@ function DaySelect({ trip, value, onChange }: { trip: Trip; value: number; onCha
         ))}
       </select>
     </Field>
+  )
+}
+
+/** Pasar todo lo de un día a otro: intercambiarlos o juntarlos. */
+function MoveDaySheet({ trip, day, onClose }: { trip: Trip; day: number; onClose: () => void }) {
+  const d = trip.days[day]
+  const [to, setTo] = useState(day < trip.days.length - 1 ? day + 1 : day - 1)
+  const target = trip.days[to]
+  const busy = target && (target.stops.length > 0 || (target.blocks?.length ?? 0) > 0)
+  const [mode, setMode] = useState<'swap' | 'merge'>('swap')
+  const count = (x: Day) => x.stops.length + (x.blocks?.length ?? 0)
+  const apply = () => {
+    updateTrip(trip.id, (t) => moveDay(t, day, to, busy ? mode : 'swap'))
+    onClose()
+  }
+  return (
+    <Sheet title={`Mover el Día ${day + 1} · ${fmtDay(d.date)}`} onClose={onClose}>
+      <div className="space-y-4">
+        <p className="text-sm text-slate-600">
+          Pasa todo lo de este día ({count(d)} {count(d) === 1 ? 'cosa' : 'cosas'}
+          {d.title ? ` · “${d.title}”` : ''}) a otro día. Las horas se conservan.
+        </p>
+        <Field label="¿A qué día?">
+          <select className={inputClass} value={to} onChange={(e) => setTo(Number(e.target.value))}>
+            {trip.days.map((x, i) =>
+              i === day ? null : (
+                <option key={x.date} value={i}>
+                  Día {i + 1} · {fmtDay(x.date)}
+                  {x.title ? ` · ${x.title}` : ''}
+                  {count(x) ? ` (${count(x)})` : ' (libre)'}
+                </option>
+              ),
+            )}
+          </select>
+        </Field>
+        {busy && (
+          <div className="space-y-2">
+            <p className="text-sm text-slate-600">
+              El Día {to + 1} ya tiene {count(target)} {count(target) === 1 ? 'cosa' : 'cosas'}. ¿Qué hago con eso?
+            </p>
+            {(
+              [
+                ['swap', '🔁 Intercambiar', `Lo del Día ${to + 1} pasa al Día ${day + 1}.`],
+                ['merge', '➕ Juntar', `Todo queda en el Día ${to + 1}, acomodado por hora, y el Día ${day + 1} queda libre.`],
+              ] as const
+            ).map(([k, label, hint]) => (
+              <label key={k} className={`flex gap-2 rounded-xl p-3 text-sm ${mode === k ? 'bg-accent-soft' : 'bg-slate-100'}`}>
+                <input type="radio" name="mode" checked={mode === k} onChange={() => setMode(k)} />
+                <span>
+                  <b>{label}</b>
+                  <span className="block text-xs text-slate-600">{hint}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
+        <Button className="w-full" disabled={!target} onClick={apply}>
+          Pasar al Día {to + 1}
+        </Button>
+      </div>
+    </Sheet>
   )
 }
 
@@ -715,6 +776,7 @@ export default function Itinerary({ trip }: { trip: Trip }) {
   const [eventDay, setEventDay] = useState<number | null>(null)
   const [baseEdit, setBaseEdit] = useState(false)
   const [proposing, setProposing] = useState<number | null>(null)
+  const [movingDay, setMovingDay] = useState<number | null>(null)
   const openBlock = (day: number, b: Block) => (b.options?.length ? setVoting(b.id) : setBlockEdit({ day, block: b }))
   const move = (di: number, id: string, dir: -1 | 1) => updateTrip(trip.id, (t) => (moveItem(t.days[di], id, dir), t))
 
@@ -877,6 +939,11 @@ export default function Itinerary({ trip }: { trip: Trip }) {
               <Button size="sm" variant="ghost" onClick={() => setProposing(di)}>
                 ✨ Proponer
               </Button>
+              {trip.days.length > 1 && (d.stops.length > 0 || (d.blocks?.length ?? 0) > 0) && (
+                <Button size="sm" variant="ghost" onClick={() => setMovingDay(di)}>
+                  ↔️ Mover día
+                </Button>
+              )}
               {route && (
                 <a href={route} target="_blank" rel="noreferrer" className="rounded-lg bg-panel px-2.5 py-1.5 text-xs font-semibold text-slate-700">
                   🧭 Ruta del día
@@ -939,6 +1006,7 @@ export default function Itinerary({ trip }: { trip: Trip }) {
       )}
       {eventDay !== null && <CustomStopSheet trip={trip} day={eventDay} event onClose={() => setEventDay(null)} />}
       {baseEdit && <BaseSheet trip={trip} onClose={() => setBaseEdit(false)} />}
+      {movingDay !== null && <MoveDaySheet trip={trip} day={movingDay} onClose={() => setMovingDay(null)} />}
       {proposing !== null && <ProposeSheet trip={trip} day={proposing} onClose={() => setProposing(null)} />}
       {dates && <DatesSheet trip={trip} onClose={() => setDates(false)} />}
       {editing && <StopEditor trip={trip} loc={editing} onClose={() => setEditing(null)} />}

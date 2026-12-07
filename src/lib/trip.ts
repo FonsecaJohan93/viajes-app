@@ -253,3 +253,26 @@ export function nameFromMapsUrl(s: string): string | undefined {
   const name = decodeURIComponent(m[1].replace(/\+/g, ' ')).trim()
   return name && !coordsFromText(name) ? name : undefined
 }
+
+/**
+ * Pasa todo lo de un día (lugares, eventos, franjas, título y orden) a otro día.
+ * `swap`: lo del otro día viene a este. `merge`: se suma a lo que ya tenga (se acomoda por hora).
+ */
+export function moveDay(t: Trip, from: number, to: number, mode: 'swap' | 'merge'): Trip {
+  const a = t.days[from]
+  const b = t.days[to]
+  if (!a || !b || from === to) return t
+  const { date: da, ...ca } = a
+  const { date: db, ...cb } = b
+  if (mode === 'swap') {
+    t.days[from] = { ...cb, date: da }
+    t.days[to] = { ...ca, date: db }
+    return t
+  }
+  b.stops = [...b.stops, ...a.stops]
+  if (a.blocks?.length) b.blocks = [...(b.blocks ?? []), ...a.blocks]
+  b.title = b.title ?? a.title
+  b.order = undefined
+  t.days[from] = { date: da, stops: [] }
+  return t
+}

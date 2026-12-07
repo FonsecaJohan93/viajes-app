@@ -1,9 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { balances, coordsFromText, dayItems, dayPath, dayPlaces, dayWarnings, itemId, moveItem, datesBetween, nameFromMapsUrl, syncDays } from './trip.ts'
+import { balances, coordsFromText, dayItems, dayPath, dayPlaces, dayWarnings, itemId, moveDay, moveItem, datesBetween, nameFromMapsUrl, syncDays } from './trip.ts'
 import { km } from './geo.ts'
 import { cleanTrip } from './clean.ts'
 import { SAMPLE_TRIPS } from './seed.ts'
+import type { Trip } from '../types.ts'
 
 test('datesBetween incluye ida y regreso', () => {
   assert.deepEqual(datesBetween('2026-12-30', '2027-01-02'), ['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02'])
@@ -166,4 +167,33 @@ test('los 4 viajes de prueba pasan la validación y tienen un plan por día', ()
       t.name,
     )
   }
+})
+
+test('moveDay intercambia o junta días sin cambiar las fechas', () => {
+  const p = { name: 'X', lat: 1, lon: 1 }
+  const mk = () =>
+    ({
+      days: [
+        { date: '2027-02-04', title: 'Uno', stops: [{ id: 'a', place: p, time: '10:00' }], order: ['a'] },
+        { date: '2027-02-05', stops: [{ id: 'b', place: p, time: '09:00' }], blocks: [{ id: 'k', title: 'Parchar', from: '15:00', to: '16:00' }] },
+      ],
+    }) as unknown as Trip
+  const s = moveDay(mk(), 0, 1, 'swap')
+  assert.deepEqual(
+    s.days.map((d) => d.date),
+    ['2027-02-04', '2027-02-05'],
+  )
+  assert.equal(s.days[0].stops[0].id, 'b')
+  assert.equal(s.days[0].blocks?.[0].id, 'k')
+  assert.equal(s.days[1].title, 'Uno')
+  assert.deepEqual(s.days[1].order, ['a'])
+  const m = moveDay(mk(), 0, 1, 'merge')
+  assert.equal(m.days[0].stops.length, 0)
+  assert.equal(m.days[0].title, undefined)
+  assert.deepEqual(
+    m.days[1].stops.map((x) => x.id),
+    ['b', 'a'],
+  )
+  assert.equal(m.days[1].title, 'Uno')
+  assert.equal(m.days[1].order, undefined)
 })
