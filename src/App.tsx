@@ -7,6 +7,7 @@ import TripForm from './pages/TripForm'
 import TripPage from './pages/TripPage'
 import Profile from './pages/Profile'
 import Join from './pages/Join'
+import TripPdf from './pages/TripPdf'
 
 export default function App() {
   const { pathname } = useLocation()
@@ -26,6 +27,7 @@ export default function App() {
         <Route path="/viaje/:id" element={<TripPage />} />
         <Route path="/viaje/:id/:tab" element={<TripPage />} />
         <Route path="/viaje/:id/editar" element={<TripForm />} />
+        <Route path="/viaje/:id/pdf" element={<TripPdf />} />
         <Route path="/perfil" element={<Profile />} />
         <Route path="/unirse/:id" element={<Join />} />
         <Route path="*" element={<Navigate to="/" replace />} />

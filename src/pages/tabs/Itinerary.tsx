@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { BLOCK_PRESETS, type Block, type Place, type Stop, type Trip } from '../../types'
 import { updateTrip, useStore } from '../../lib/store'
 import * as api from '../../lib/api'
@@ -749,17 +750,22 @@ export default function Itinerary({ trip }: { trip: Trip }) {
         )}
         <span className="text-sm font-semibold text-accent">{trip.base ? 'Cambiar' : 'Agregar'}</span>
       </button>
-      {(noPhoto > 0 || photos) && (
-        <div className="flex items-center gap-2 text-sm">
-          {photos ? (
-            <span className="text-slate-600">📷 {photos}</span>
-          ) : (
-            <Button size="sm" variant="ghost" onClick={getPhotos}>
-              📷 Fotos de Google para los lugares ({noPhoto})
-            </Button>
-          )}
-        </div>
-      )}
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <Link to={`/viaje/${trip.id}/pdf`} className="rounded-lg bg-panel px-3 py-1.5 font-semibold text-slate-700 active:bg-slate-50">
+          📄 Exportar PDF
+        </Link>
+        {(noPhoto > 0 || photos) && (
+          <>
+            {photos ? (
+              <span className="text-slate-600">📷 {photos}</span>
+            ) : (
+              <Button size="sm" variant="ghost" onClick={getPhotos}>
+                📷 Fotos de Google para los lugares ({noPhoto})
+              </Button>
+            )}
+          </>
+        )}
+      </div>
       {trip.notes && <p className="rounded-2xl bg-panel px-4 py-3 text-sm text-slate-600">📝 {trip.notes}</p>}
       {trip.days.map((d, di) => {
         const color = DAY_COLORS[di % DAY_COLORS.length]

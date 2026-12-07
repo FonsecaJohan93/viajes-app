@@ -24,7 +24,9 @@ body {
 }
 
 .bg-panel {
-  box-shadow: 0 0 0 1px var(--color-line), 0 1px 2px rgb(15 23 42 / 0.04);
+  box-shadow:
+    0 0 0 1px var(--color-line),
+    0 1px 2px rgb(15 23 42 / 0.04);
 }
 
 .pb-safe {
@@ -52,4 +54,26 @@ body {
 
 .leaflet-container.cursor-crosshair {
   cursor: crosshair;
+}
+
+/* Exportar PDF (página /viaje/:id/pdf): que se impriman los colores y fotos tal cual */
+@page {
+  margin: 10mm;
+}
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #fff;
+  }
+  .pdf,
+  .pdf * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .pdf .bg-panel {
+    box-shadow: none;
+    border: 1px solid var(--color-line);
+  }
 }
