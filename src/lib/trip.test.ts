@@ -9,6 +9,8 @@ import {
   dayPlaces,
   dayPlan,
   itemId,
+  linkGuest,
+  payers,
   moveDay,
   moveItem,
   moveTo,
@@ -250,6 +252,24 @@ test('balances: un gasto puede dividirse solo entre algunos', () => {
     c.expenses.map((e) => e.split),
     [['b', 'c'], undefined],
   )
+})
+
+test('personas a mano: cuentan en los gastos y se unen a un miembro cuando entra', () => {
+  const g = { id: '1', desc: 'x', currency: 'COP', cat: 'comida' as const, amount: 60 }
+  const t = mkTrip([], {
+    members: ['a', 'b'],
+    guests: [{ id: 'g:1', name: 'Tía' }],
+    expenses: [
+      { ...g, paidBy: 'a' },
+      { ...g, paidBy: 'g:1', split: ['b', 'g:1'] },
+    ],
+  })
+  assert.deepEqual(balances(t.expenses, 'COP', payers(t)), { a: 40, b: -50, 'g:1': 10 })
+  linkGuest(t, 'g:1', 'b')
+  assert.deepEqual([t.guests, t.expenses[1].paidBy, t.expenses[1].split], [[], 'b', ['b']])
+  assert.deepEqual(balances(t.expenses, 'COP', payers(t)), { a: 30, b: -30 })
+  const c = cleanTrip({ ...JSON.parse(JSON.stringify(SAMPLE_TRIPS[0])), guests: [{ id: 'g:1', name: 'Tía' }, { id: 'a', name: 'Falso' }, { id: 'g:2' }] })!
+  assert.deepEqual(c.guests, [{ id: 'g:1', name: 'Tía' }])
 })
 
 test('los 4 viajes de prueba pasan la validación y tienen un plan por día', () => {

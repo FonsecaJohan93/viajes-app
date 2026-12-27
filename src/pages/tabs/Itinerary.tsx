@@ -31,6 +31,7 @@ import {
   type Planned,
 } from '../../lib/trip'
 import { mapsPlaceUrl, mapsRouteUrl } from '../../lib/geo'
+import { useCollapsed } from '../../lib/useCollapsed'
 import { useDrag } from '../../lib/useDrag'
 import Leg, { type From } from '../../components/Leg'
 import PlaceSearch from '../../components/PlaceSearch'
@@ -782,6 +783,9 @@ export default function Itinerary({ trip }: { trip: Trip }) {
   const [movingDay, setMovingDay] = useState<number | null>(null)
   const openBlock = (day: number, b: Block) => (b.options?.length ? setVoting(b.id) : setBlockEdit({ day, block: b }))
   const move = (id: string, dir: -1 | 1) => updateTrip(trip.id, (t) => moveItem(t, id, dir))
+  const { isClosed, setClosed } = useCollapsed(trip.id)
+  const allDates = trip.days.map((d) => d.date)
+  const allClosed = allDates.every(isClosed)
   const { drag, start: grab } = useDrag((id, day, before) => updateTrip(trip.id, (t) => moveTo(t, id, day, before)))
 
   return (
@@ -820,6 +824,11 @@ export default function Itinerary({ trip }: { trip: Trip }) {
         <Link to={`/viaje/${trip.id}/pdf`} className="rounded-lg bg-panel px-3 py-1.5 font-semibold text-slate-700 active:bg-slate-50">
           📄 Exportar PDF
         </Link>
+        {trip.days.length > 1 && (
+          <Button size="sm" variant="ghost" onClick={() => setClosed(allDates, !allClosed)}>
+            {allClosed ? '▾ Abrir días' : '▸ Colapsar días'}
+          </Button>
+        )}
         {(noPhoto > 0 || photos) && (
           <>
             {photos ? (
@@ -841,6 +850,7 @@ export default function Itinerary({ trip }: { trip: Trip }) {
         const last1 = di === trip.days.length - 1
         const plan = dayPlan(trip, di)
         const items = plan.items
+        const closed = isClosed(d.date)
         // lugar anterior con coordenadas (parada o franja con lugar) para medir distancias
         let last: From | undefined = start
           ? { ...start, label: di === 0 ? `🛬 desde ${start.name}` : '🛏️ desde el alojamiento' }
@@ -849,7 +859,7 @@ export default function Itinerary({ trip }: { trip: Trip }) {
             : undefined
         return (
           <section key={d.date} data-day={di} className={`rounded-2xl bg-panel p-4 ${drag?.day === di ? 'ring-2 ring-accent/40' : ''}`}>
-            <div className="mb-3 flex items-baseline gap-2">
+            <div className={`flex items-baseline gap-2 ${closed ? 'mb-1' : 'mb-3'}`}>
               <span className="rounded-md px-1.5 py-0.5 text-xs font-bold text-white" style={{ background: color }}>
                 Día {di + 1}
               </span>
@@ -871,124 +881,140 @@ export default function Itinerary({ trip }: { trip: Trip }) {
                   {d.title ?? '+ título'}
                 </button>
               )}
-            </div>
-            {di === 0 && (
-              <button onClick={() => setDates(true)} className="mb-2 block text-left text-sm text-slate-600">
-                🛬{' '}
-                {trip.arriveTime ? (
-                  <>
-                    Llegas a las <b>{trip.arriveTime}</b>
-                  </>
-                ) : (
-                  'Llegas'
-                )}
-                {trip.arrivePlace ? (
-                  <>
-                    {' '}
-                    a <b>{trip.arrivePlace.name}</b>
-                  </>
-                ) : (
-                  <span className="font-semibold text-accent"> · ¿a qué aeropuerto o terminal?</span>
-                )}
+              <button
+                onClick={() => setClosed([d.date], !closed)}
+                aria-expanded={!closed}
+                aria-label={`${closed ? 'Abrir' : 'Colapsar'} el día ${di + 1}`}
+                className="-my-2 -mr-2 shrink-0 self-center px-3 py-2 text-slate-400"
+              >
+                <span className={`inline-block transition-transform ${closed ? '-rotate-90' : ''}`}>▼</span>
               </button>
-            )}
-            {d.stops.length === 0 && !d.blocks?.length && <p className="mb-2 text-sm text-slate-400">Día libre. Agrega lugares o franjas de horario.</p>}
-            {items.length > 0 && (
-              <label className="mb-2 flex w-fit items-center gap-2 text-sm text-slate-600">
-                ⏰ {start ? 'Sales a las' : 'Empiezas a las'}
-                <input
-                  type="time"
-                  className="rounded-lg border border-line bg-white px-2 py-1 text-base font-semibold text-accent outline-none focus:border-accent"
-                  value={clock(plan.start)}
-                  min={di === 0 ? trip.arriveTime : undefined}
-                  onChange={(e) => {
-                    const v = e.target.value
-                    if (toMin(v) !== undefined) updateTrip(trip.id, (t) => ((t.days[di].start = v), t))
-                  }}
-                />
-              </label>
-            )}
-            {items.map((p, k) => {
-              const { x, id } = p
-              const prev = last
-              const held = drag?.id === id
-              const nav = {
-                p,
-                n: k + 1,
-                color,
-                prev,
-                onUp: k > 0 ? () => move(id, -1) : undefined,
-                onDown: k < items.length - 1 ? () => move(id, 1) : undefined,
-                onDur: (m: number | undefined) => updateTrip(trip.id, (t) => setItemDur(t, id, m)),
-                onGrab: (e: React.PointerEvent) => grab(e, id),
-              }
-              const row = (el: React.ReactNode) => (
-                <div
-                  key={id}
-                  data-item={id}
-                  className={`relative ${held ? 'pointer-events-none z-10 rounded-xl bg-white/90 shadow-lg ring-1 ring-accent' : ''}`}
-                  style={held ? { transform: `translateY(${drag.dy}px)` } : undefined}
-                >
-                  {drag?.day === di && drag.before === id && <div className="absolute inset-x-0 -top-0.5 h-1 rounded-full bg-accent" />}
-                  {el}
+            </div>
+            {closed ? (
+              <button onClick={() => setClosed([d.date], false)} className="block w-full text-left text-sm text-slate-500">
+                {items.length === 0 ? 'Día libre' : `${items.length} ${items.length === 1 ? 'actividad' : 'actividades'} · ${clock(items[0].start)}–${clock(plan.end)}`}
+              </button>
+            ) : (
+              <>
+                {di === 0 && (
+                  <button onClick={() => setDates(true)} className="mb-2 block text-left text-sm text-slate-600">
+                    🛬{' '}
+                    {trip.arriveTime ? (
+                      <>
+                        Llegas a las <b>{trip.arriveTime}</b>
+                      </>
+                    ) : (
+                      'Llegas'
+                    )}
+                    {trip.arrivePlace ? (
+                      <>
+                        {' '}
+                        a <b>{trip.arrivePlace.name}</b>
+                      </>
+                    ) : (
+                      <span className="font-semibold text-accent"> · ¿a qué aeropuerto o terminal?</span>
+                    )}
+                  </button>
+                )}
+                {d.stops.length === 0 && !d.blocks?.length && <p className="mb-2 text-sm text-slate-400">Día libre. Agrega lugares o franjas de horario.</p>}
+                {items.length > 0 && (
+                  <label className="mb-2 flex w-fit items-center gap-2 text-sm text-slate-600">
+                    ⏰ {start ? 'Sales a las' : 'Empiezas a las'}
+                    <input
+                      type="time"
+                      className="rounded-lg border border-line bg-white px-2 py-1 text-base font-semibold text-accent outline-none focus:border-accent"
+                      value={clock(plan.start)}
+                      min={di === 0 ? trip.arriveTime : undefined}
+                      onChange={(e) => {
+                        const v = e.target.value
+                        if (toMin(v) !== undefined) updateTrip(trip.id, (t) => ((t.days[di].start = v), t))
+                      }}
+                    />
+                  </label>
+                )}
+                {items.map((p, k) => {
+                  const { x, id } = p
+                  const prev = last
+                  const held = drag?.id === id
+                  const nav = {
+                    p,
+                    n: k + 1,
+                    color,
+                    prev,
+                    onUp: k > 0 ? () => move(id, -1) : undefined,
+                    onDown: k < items.length - 1 ? () => move(id, 1) : undefined,
+                    onDur: (m: number | undefined) => updateTrip(trip.id, (t) => setItemDur(t, id, m)),
+                    onGrab: (e: React.PointerEvent) => grab(e, id),
+                  }
+                  const row = (el: React.ReactNode) => (
+                    <div
+                      key={id}
+                      data-item={id}
+                      className={`relative ${held ? 'pointer-events-none z-10 rounded-xl bg-white/90 shadow-lg ring-1 ring-accent' : ''}`}
+                      style={held ? { transform: `translateY(${drag.dy}px)` } : undefined}
+                    >
+                      {drag?.day === di && drag.before === id && <div className="absolute inset-x-0 -top-0.5 h-1 rounded-full bg-accent" />}
+                      {el}
+                    </div>
+                  )
+                  if (x.kind === 'block') {
+                    if (x.b.place) last = x.b.place
+                    return row(<BlockRow b={x.b} {...nav} onOpen={() => openBlock(di, x.b)} />)
+                  }
+                  const { s, i } = x
+                  if (!s.place.noLoc) last = s.place
+                  return row(<StopRow s={s} {...nav} onOpen={() => setEditing({ day: di, i })} />)
+                })}
+                {drag?.day === di && drag.before === null && <div className="h-1 rounded-full bg-accent" />}
+                {last1 && trip.departPlace && <Leg from={last} to={trip.departPlace} color={color} />}
+                {last1 && (trip.departTime || trip.departPlace) && (
+                  <button onClick={() => setDates(true)} className="mt-2 block text-left text-sm text-slate-600">
+                    🛫 Sales
+                    {trip.departTime && (
+                      <>
+                        {' '}
+                        a las <b>{trip.departTime}</b>
+                      </>
+                    )}
+                    {trip.departPlace && (
+                      <>
+                        {' '}
+                        desde <b>{trip.departPlace.name}</b>
+                      </>
+                    )}
+                  </button>
+                )}
+                {plan.leave && (
+                  <p className={`mt-1 text-xs ${plan.leave.warn ? 'text-amber-700' : 'text-slate-500'}`}>
+                    {plan.leave.warn ? `⚠️ ${plan.leave.warn}` : `Llegarías a las ${clock(plan.leave.at)}`}
+                  </p>
+                )}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button size="sm" variant="soft" onClick={() => setAdding(di)}>
+                    + Lugar
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setEventDay(di)}>
+                    + Evento
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setBlockEdit({ day: di })}>
+                    + Franja
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setProposing(di)}>
+                    ✨ Proponer
+                  </Button>
+                  {trip.days.length > 1 && (d.stops.length > 0 || (d.blocks?.length ?? 0) > 0) && (
+                    <Button size="sm" variant="ghost" onClick={() => setMovingDay(di)}>
+                      ↔️ Mover día
+                    </Button>
+                  )}
+                  {route && (
+                    <a href={route} target="_blank" rel="noreferrer" className="rounded-lg bg-panel px-2.5 py-1.5 text-xs font-semibold text-slate-700">
+                      🧭 Ruta del día
+                    </a>
+                  )}
                 </div>
-              )
-              if (x.kind === 'block') {
-                if (x.b.place) last = x.b.place
-                return row(<BlockRow b={x.b} {...nav} onOpen={() => openBlock(di, x.b)} />)
-              }
-              const { s, i } = x
-              if (!s.place.noLoc) last = s.place
-              return row(<StopRow s={s} {...nav} onOpen={() => setEditing({ day: di, i })} />)
-            })}
-            {drag?.day === di && drag.before === null && <div className="h-1 rounded-full bg-accent" />}
-            {last1 && trip.departPlace && <Leg from={last} to={trip.departPlace} color={color} />}
-            {last1 && (trip.departTime || trip.departPlace) && (
-              <button onClick={() => setDates(true)} className="mt-2 block text-left text-sm text-slate-600">
-                🛫 Sales
-                {trip.departTime && (
-                  <>
-                    {' '}
-                    a las <b>{trip.departTime}</b>
-                  </>
-                )}
-                {trip.departPlace && (
-                  <>
-                    {' '}
-                    desde <b>{trip.departPlace.name}</b>
-                  </>
-                )}
-              </button>
+              </>
             )}
-            {plan.leave && (
-              <p className={`mt-1 text-xs ${plan.leave.warn ? 'text-amber-700' : 'text-slate-500'}`}>
-                {plan.leave.warn ? `⚠️ ${plan.leave.warn}` : `Llegarías a las ${clock(plan.leave.at)}`}
-              </p>
-            )}
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Button size="sm" variant="soft" onClick={() => setAdding(di)}>
-                + Lugar
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => setEventDay(di)}>
-                + Evento
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => setBlockEdit({ day: di })}>
-                + Franja
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => setProposing(di)}>
-                ✨ Proponer
-              </Button>
-              {trip.days.length > 1 && (d.stops.length > 0 || (d.blocks?.length ?? 0) > 0) && (
-                <Button size="sm" variant="ghost" onClick={() => setMovingDay(di)}>
-                  ↔️ Mover día
-                </Button>
-              )}
-              {route && (
-                <a href={route} target="_blank" rel="noreferrer" className="rounded-lg bg-panel px-2.5 py-1.5 text-xs font-semibold text-slate-700">
-                  🧭 Ruta del día
-                </a>
-              )}
-            </div>
           </section>
         )
       })}

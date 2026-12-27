@@ -100,6 +100,23 @@ export function balances(ex: Expense[], currency: string, members: string[]): Re
   return out
 }
 
+/** Todos los que comparten gastos: miembros y personas agregadas a mano. */
+export const payers = (t: Pick<Trip, 'members' | 'guests'>): string[] => [...t.members, ...(t.guests ?? []).map((g) => g.id)]
+
+/** ¿Sale en algún gasto (pagó o se le eligió para dividir)? */
+export const inExpenses = (t: Pick<Trip, 'expenses'>, id: string) => t.expenses.some((e) => e.paidBy === id || e.split?.includes(id))
+
+/** La persona agregada a mano ya se unió: sus gastos pasan a ese miembro y deja de estar aparte. */
+export function linkGuest(t: Trip, id: string, member: string): Trip {
+  if (!t.guests?.some((g) => g.id === id) || !t.members.includes(member)) return t
+  for (const e of t.expenses) {
+    if (e.paidBy === id) e.paidBy = member
+    if (e.split) e.split = [...new Set(e.split.map((x) => (x === id ? member : x)))]
+  }
+  t.guests = t.guests.filter((g) => g.id !== id)
+  return t
+}
+
 export type DayItem = { kind: 'stop'; s: Stop; i: number } | { kind: 'block'; b: Block }
 
 /** Orden por hora: cada franja va antes del primer lugar con hora igual o posterior; las demás al final. */

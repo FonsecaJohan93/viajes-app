@@ -1,4 +1,17 @@
-import { EXPENSE_CATS, RES_TYPES, type Block, type CheckItem, type VoteOption, type Day, type Expense, type Place, type Reservation, type Stop, type TripDraft } from '../types.ts'
+import {
+  EXPENSE_CATS,
+  RES_TYPES,
+  type Block,
+  type CheckItem,
+  type VoteOption,
+  type Day,
+  type Expense,
+  type Guest,
+  type Place,
+  type Reservation,
+  type Stop,
+  type TripDraft,
+} from '../types.ts'
 
 /** Valida lo que llega del cliente antes de guardarlo (lo usan las funciones). */
 
@@ -124,6 +137,13 @@ function cleanExpense(v: unknown): Expense | null {
   })
 }
 
+function cleanGuest(v: unknown): Guest | null {
+  const g = v as Record<string, unknown> | null
+  const name = str(g?.name, 40)
+  const gid = str(g?.id, 40)
+  return name && gid?.startsWith('g:') ? { id: gid, name } : null
+}
+
 function cleanRes(v: unknown): Reservation | null {
   const r = v as Record<string, unknown> | null
   const title = str(r?.title, 120)
@@ -171,6 +191,7 @@ export function cleanTrip(v: unknown): TripDraft | null {
     days: arr(t.days, cleanDay, 120),
     ideas: arr(t.ideas, cleanStop, 200),
     expenses: arr(t.expenses, cleanExpense, 1000),
+    guests: arr(t.guests, cleanGuest, 30),
     reservations: arr(t.reservations, cleanRes, 200),
     checklist: arr(t.checklist, cleanCheck, 300),
   })

@@ -104,9 +104,9 @@ export interface Expense {
   amount: number
   currency: string
   cat: ExpenseCat
-  /** usuario que pagó */
+  /** quién pagó: usuario o persona agregada a mano */
   paidBy?: string
-  /** entre quiénes se divide (usuarios); sin definir = todos los del viaje */
+  /** entre quiénes se divide (usuarios o personas agregadas a mano); sin definir = todos */
   split?: string[]
   date?: string
   /** true = estimado (aún no se paga) */
@@ -135,6 +135,13 @@ export interface Reservation {
   code?: string
   notes?: string
   place?: Place
+}
+
+/** Persona agregada a mano para los gastos: no tiene cuenta ni entra al viaje. */
+export interface Guest {
+  /** empieza por "g:" (un usuario no puede tener ":") */
+  id: string
+  name: string
 }
 
 export interface CheckItem {
@@ -169,6 +176,8 @@ export interface Trip {
   /** Lugares guardados sin día todavía */
   ideas: Stop[]
   expenses: Expense[]
+  /** Personas sin cuenta que comparten gastos */
+  guests?: Guest[]
   reservations: Reservation[]
   checklist: CheckItem[]
   owner: string

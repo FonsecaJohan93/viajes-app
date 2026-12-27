@@ -102,7 +102,9 @@ export default async (req: Request, context: Context) => {
     if (body.baseUpdatedAt && body.baseUpdatedAt !== t.updatedAt) return json({ error: 'Alguien cambió el viaje', trip: t, people: await withPeople([t]) }, 409)
     const draft = cleanTrip(body.trip)
     if (!draft) return json({ error: 'Faltan el nombre, el destino o las fechas' }, 400)
-    const next: Trip = { ...t, ...draft, updatedAt: new Date().toISOString(), updatedBy: me }
+    // solo se conserva lo que maneja el servidor: lo que no viene en el borrador es porque lo quitaron
+    const { id: tid, owner, members, shareCode, createdAt } = t
+    const next: Trip = { ...draft, id: tid, owner, members, shareCode, createdAt, updatedAt: new Date().toISOString(), updatedBy: me }
     await save(next)
     return json({ trip: next, people: await withPeople([next]) })
   }

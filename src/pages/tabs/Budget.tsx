@@ -1,21 +1,126 @@
 import { useState } from 'react'
-import { CAT_LABEL, EXPENSE_CATS, type Expense, type Trip } from '../../types'
+import { CAT_LABEL, EXPENSE_CATS, type Expense, type Guest, type Trip } from '../../types'
 import { updateTrip, useStore } from '../../lib/store'
-import { balances, fmtMoney, totalsByCat, totalsByCurrency, uid } from '../../lib/trip'
+import { balances, fmtMoney, inExpenses, linkGuest, payers, totalsByCat, totalsByCurrency, uid } from '../../lib/trip'
 import { Button, Card, Empty, Field, inputClass, Sheet } from '../../components/ui'
+
+/** Nombre de un miembro o de una persona agregada a mano. */
+function useNames(trip: Trip) {
+  const people = useStore((s) => s.people)
+  return (id: string) => trip.guests?.find((g) => g.id === id)?.name ?? people[id] ?? id
+}
+
+/** Agregar a alguien que no tiene cuenta, solo para los gastos. */
+function AddGuest({ trip, onAdd, onClose }: { trip: Trip; onAdd?: (id: string) => void; onClose: () => void }) {
+  const nameOf = useNames(trip)
+  const [name, setName] = useState('')
+  const clean = name.trim()
+  const taken = payers(trip).some((p) => nameOf(p).toLowerCase() === clean.toLowerCase())
+  const add = () => {
+    if (!clean || taken) return
+    const g: Guest = { id: `g:${uid()}`, name: clean }
+    updateTrip(trip.id, (t) => ((t.guests = [...(t.guests ?? []), g]), t))
+    onAdd?.(g.id)
+    onClose()
+  }
+  return (
+    <div className="mt-2">
+      <div className="flex gap-2">
+        <input
+          autoFocus
+          aria-label="Nombre de la persona"
+          className={inputClass}
+          maxLength={40}
+          value={name}
+          onChange={(x) => setName(x.target.value)}
+          onKeyDown={(x) => x.key === 'Enter' && add()}
+          placeholder="Nombre"
+        />
+        <Button type="button" variant="soft" disabled={!clean || taken} onClick={add}>
+          Agregar
+        </Button>
+        <Button type="button" variant="ghost" aria-label="Cancelar" onClick={onClose}>
+          ✕
+        </Button>
+      </div>
+      <p className={`mt-1 text-xs ${taken ? 'text-red-700' : 'text-slate-500'}`}>
+        {taken ? 'Ya hay alguien con ese nombre.' : 'No necesita cuenta. También entra en los gastos divididos entre «Todos».'}
+      </p>
+    </div>
+  )
+}
+
+/** Persona agregada a mano: cambiar el nombre, pasarla a un miembro que ya se unió o quitarla. */
+function GuestSheet({ trip, guest, onClose }: { trip: Trip; guest: Guest; onClose: () => void }) {
+  const nameOf = useNames(trip)
+  const [name, setName] = useState(guest.name)
+  const [member, setMember] = useState('')
+  const used = inExpenses(trip, guest.id)
+  const taken = payers(trip).some((p) => p !== guest.id && nameOf(p).toLowerCase() === name.trim().toLowerCase())
+  const done = (f: (t: Trip) => Trip) => {
+    updateTrip(trip.id, f)
+    onClose()
+  }
+  return (
+    <Sheet title={guest.name} onClose={onClose}>
+      <div className="space-y-4">
+        <Field label="Nombre" hint={taken ? 'Ya hay alguien con ese nombre.' : undefined}>
+          <input className={inputClass} maxLength={40} value={name} onChange={(x) => setName(x.target.value)} />
+        </Field>
+        <Button
+          className="w-full"
+          disabled={!name.trim() || taken}
+          onClick={() => done((t) => ((t.guests = t.guests?.map((g) => (g.id === guest.id ? { ...g, name: name.trim() } : g))), t))}
+        >
+          Guardar
+        </Button>
+        <Field label="¿Ya se unió al viaje?" hint="Sus gastos pasan a esa cuenta y no sale dos veces.">
+          <select className={inputClass} value={member} onChange={(x) => setMember(x.target.value)}>
+            <option value="">Elige quién es…</option>
+            {trip.members.map((m) => (
+              <option key={m} value={m}>
+                {nameOf(m)}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {member && (
+          <Button
+            variant="soft"
+            className="w-full"
+            onClick={() => confirm(`¿Pasar los gastos de ${guest.name} a ${nameOf(member)}? No se puede deshacer.`) && done((t) => linkGuest(t, guest.id, member))}
+          >
+            {guest.name} es {nameOf(member)}
+          </Button>
+        )}
+        <Button
+          variant="danger"
+          className="w-full disabled:opacity-50"
+          disabled={used}
+          onClick={() => done((t) => (inExpenses(t, guest.id) ? t : ((t.guests = t.guests?.filter((g) => g.id !== guest.id)), t)))}
+        >
+          Quitar
+        </Button>
+        {used && <p className="text-xs text-slate-500">Para quitar a {guest.name}, primero cambia los gastos donde pagó o donde aparece en «Dividir entre».</p>}
+      </div>
+    </Sheet>
+  )
+}
 
 function ExpenseForm({ trip, initial, onClose }: { trip: Trip; initial?: Expense; onClose: () => void }) {
   const me = useStore((s) => s.session!.username)
-  const people = useStore((s) => s.people)
+  const nameOf = useNames(trip)
+  const pals = payers(trip)
+  const [adding, setAdding] = useState(false)
   const [e, setE] = useState<Expense>(initial ?? { id: uid(), desc: '', amount: 0, currency: trip.currency, cat: 'comida', paidBy: me, planned: false })
   const [amount, setAmount] = useState(initial ? String(initial.amount) : '')
   // quien ya no está en el viaje sigue saliendo si quedó en este gasto
-  const everyone = [...new Set([...trip.members, ...(initial?.split ?? [])])]
-  const among = e.split ?? trip.members
+  const everyone = [...new Set([...pals, ...(initial?.split ?? [])])]
+  const among = e.split ?? pals
   const all = !e.split
   const toggle = (m: string) => {
     const next = everyone.filter((x) => (x === m ? !among.includes(x) : among.includes(x)))
-    const isAll = next.length === trip.members.length && trip.members.every((x) => next.includes(x))
+    const isAll = next.length === pals.length && pals.every((x) => next.includes(x))
     setE({ ...e, split: isAll ? undefined : next })
   }
   const save = () => {
@@ -64,9 +169,9 @@ function ExpenseForm({ trip, initial, onClose }: { trip: Trip; initial?: Expense
         <div className="grid grid-cols-2 gap-3">
           <Field label="Pagó">
             <select className={inputClass} value={e.paidBy ?? ''} onChange={(x) => setE({ ...e, paidBy: x.target.value || undefined })}>
-              {trip.members.map((m) => (
+              {pals.map((m) => (
                 <option key={m} value={m}>
-                  {people[m] ?? m}
+                  {nameOf(m)}
                 </option>
               ))}
             </select>
@@ -75,45 +180,49 @@ function ExpenseForm({ trip, initial, onClose }: { trip: Trip; initial?: Expense
             <input type="date" className={inputClass} value={e.date ?? ''} onChange={(x) => setE({ ...e, date: x.target.value || undefined })} />
           </Field>
         </div>
-        {everyone.length > 1 && (
-          <div role="group" aria-label="Dividir entre">
-            <div className="mb-1 text-sm font-medium text-slate-700">Dividir entre</div>
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                aria-pressed={all}
-                onClick={() => setE({ ...e, split: all ? [] : undefined })}
-                className={`rounded-full px-3 py-1.5 text-sm font-semibold ${all ? 'bg-accent text-white' : 'bg-panel'}`}
-              >
-                👥 Todos
+        <div role="group" aria-label="Dividir entre">
+          <div className="mb-1 text-sm font-medium text-slate-700">Dividir entre</div>
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              aria-pressed={all}
+              onClick={() => setE({ ...e, split: all ? [] : undefined })}
+              className={`rounded-full px-3 py-1.5 text-sm font-semibold ${all ? 'bg-accent text-white' : 'bg-panel'}`}
+            >
+              👥 Todos
+            </button>
+            {everyone.map((m) => {
+              const on = among.includes(m)
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => toggle(m)}
+                  className={`rounded-full px-3 py-1.5 text-sm ${on ? 'bg-accent-soft font-semibold text-accent ring-1 ring-accent' : 'bg-panel text-slate-500'}`}
+                >
+                  {on ? '✓ ' : ''}
+                  {nameOf(m)}
+                </button>
+              )
+            })}
+            {!adding && (
+              <button type="button" onClick={() => setAdding(true)} className="rounded-full border border-dashed border-accent px-3 py-1.5 text-sm font-semibold text-accent">
+                + Persona
               </button>
-              {everyone.map((m) => {
-                const on = among.includes(m)
-                return (
-                  <button
-                    key={m}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => toggle(m)}
-                    className={`rounded-full px-3 py-1.5 text-sm ${on ? 'bg-accent-soft font-semibold text-accent ring-1 ring-accent' : 'bg-panel text-slate-500'}`}
-                  >
-                    {on ? '✓ ' : ''}
-                    {people[m] ?? m}
-                  </button>
-                )
-              })}
-            </div>
-            {among.length === 0 ? (
-              <p className="mt-1 text-xs text-red-700">Elige al menos a una persona.</p>
-            ) : (
-              <p className="mt-1 text-xs text-slate-500">
-                {Number(amount) > 0 && among.length > 1
-                  ? `${fmtMoney(Number(amount) / among.length, e.currency)} por persona (${among.length})`
-                  : 'Toca a cada persona para ponerla o quitarla.'}
-              </p>
             )}
           </div>
-        )}
+          {adding && <AddGuest trip={trip} onAdd={(id) => setE((x) => (x.split ? { ...x, split: [...x.split, id] } : x))} onClose={() => setAdding(false)} />}
+          {among.length === 0 ? (
+            <p className="mt-1 text-xs text-red-700">Elige al menos a una persona.</p>
+          ) : (
+            <p className="mt-1 text-xs text-slate-500">
+              {Number(amount) > 0 && among.length > 1
+                ? `${fmtMoney(Number(amount) / among.length, e.currency)} por persona (${among.length})`
+                : 'Toca a cada persona para ponerla o quitarla.'}
+            </p>
+          )}
+        </div>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={!!e.planned} onChange={(x) => setE({ ...e, planned: x.target.checked })} />
           Es un estimado (aún no se ha pagado)
@@ -140,7 +249,10 @@ function ExpenseForm({ trip, initial, onClose }: { trip: Trip; initial?: Expense
 }
 
 export default function Budget({ trip }: { trip: Trip }) {
-  const people = useStore((s) => s.people)
+  const nameOf = useNames(trip)
+  const pals = payers(trip)
+  const [adding, setAdding] = useState(false)
+  const [guest, setGuest] = useState<Guest | null>(null)
   const [form, setForm] = useState<Expense | 'new' | null>(null)
   const totals = totalsByCurrency(trip.expenses)
   const main = totals[trip.currency] ?? { paid: 0, planned: 0 }
@@ -148,7 +260,7 @@ export default function Budget({ trip }: { trip: Trip }) {
   const pct = trip.budget ? Math.min(100, (used / trip.budget) * 100) : 0
   const cats = totalsByCat(trip.expenses, trip.currency)
   const maxCat = Math.max(1, ...Object.values(cats))
-  const bal = balances(trip.expenses, trip.currency, trip.members)
+  const bal = balances(trip.expenses, trip.currency, pals)
   const list = [...trip.expenses].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''))
 
   return (
@@ -197,20 +309,31 @@ export default function Budget({ trip }: { trip: Trip }) {
         </Card>
       )}
 
-      {trip.members.length > 1 && (
-        <Card>
-          <h2 className="mb-1 font-semibold">Cuentas claras</h2>
-          <p className="mb-2 text-xs text-slate-500">Lo ya pagado en {trip.currency}, cada gasto en partes iguales entre quienes lo comparten.</p>
-          {[...trip.members, ...Object.keys(bal).filter((m) => !trip.members.includes(m) && Math.abs(bal[m]) > 0.5)].map((m) => (
-            <div key={m} className="flex justify-between py-1 text-sm">
-              <span>{people[m] ?? m}</span>
-              <span className={`font-semibold tabular-nums ${bal[m] > 0.5 ? 'text-emerald-700' : bal[m] < -0.5 ? 'text-red-700' : 'text-slate-500'}`}>
-                {bal[m] > 0.5 ? `le deben ${fmtMoney(bal[m], trip.currency)}` : bal[m] < -0.5 ? `debe ${fmtMoney(-bal[m], trip.currency)}` : 'a paz y salvo'}
-              </span>
-            </div>
-          ))}
-        </Card>
-      )}
+      <Card>
+        <h2 className="mb-1 font-semibold">Cuentas claras</h2>
+        <p className="mb-2 text-xs text-slate-500">Lo ya pagado en {trip.currency}, cada gasto en partes iguales entre quienes lo comparten.</p>
+        {[...pals, ...Object.keys(bal).filter((m) => !pals.includes(m) && Math.abs(bal[m]) > 0.5)].map((m) => (
+          <div key={m} className="flex justify-between py-1 text-sm">
+            {trip.guests?.some((g) => g.id === m) ? (
+              <button className="text-left" onClick={() => setGuest(trip.guests!.find((g) => g.id === m)!)}>
+                {nameOf(m)} <span className="text-xs font-semibold text-accent">sin cuenta · editar</span>
+              </button>
+            ) : (
+              <span>{nameOf(m)}</span>
+            )}
+            <span className={`font-semibold tabular-nums ${bal[m] > 0.5 ? 'text-emerald-700' : bal[m] < -0.5 ? 'text-red-700' : 'text-slate-500'}`}>
+              {bal[m] > 0.5 ? `le deben ${fmtMoney(bal[m], trip.currency)}` : bal[m] < -0.5 ? `debe ${fmtMoney(-bal[m], trip.currency)}` : 'a paz y salvo'}
+            </span>
+          </div>
+        ))}
+        {adding ? (
+          <AddGuest trip={trip} onClose={() => setAdding(false)} />
+        ) : (
+          <Button size="sm" variant="soft" className="mt-2" onClick={() => setAdding(true)}>
+            + Agregar persona sin cuenta
+          </Button>
+        )}
+      </Card>
 
       <div className="flex items-center">
         <h2 className="flex-1 font-semibold">Gastos ({trip.expenses.length})</h2>
@@ -229,8 +352,8 @@ export default function Budget({ trip }: { trip: Trip }) {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{e.desc}</span>
                   <span className="block text-xs text-slate-500">
-                    {e.planned ? 'Estimado' : `Pagó ${people[e.paidBy ?? ''] ?? e.paidBy ?? '—'}`}
-                    {e.split ? ` · entre ${e.split.map((m) => people[m] ?? m).join(', ')}` : ''}
+                    {e.planned ? 'Estimado' : `Pagó ${e.paidBy ? nameOf(e.paidBy) : '—'}`}
+                    {e.split ? ` · entre ${e.split.map(nameOf).join(', ')}` : ''}
                     {e.date ? ` · ${e.date}` : ''}
                   </span>
                 </span>
@@ -240,6 +363,7 @@ export default function Budget({ trip }: { trip: Trip }) {
           ))}
         </ul>
       )}
+      {guest && <GuestSheet trip={trip} guest={guest} onClose={() => setGuest(null)} />}
       {form && <ExpenseForm trip={trip} initial={form === 'new' ? undefined : form} onClose={() => setForm(null)} />}
     </div>
   )
