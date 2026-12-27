@@ -6,6 +6,10 @@ const str = (v: unknown, max = 200): string | undefined => (typeof v === 'string
 const num = (v: unknown): number | undefined => (typeof v === 'number' && isFinite(v) ? v : undefined)
 const date = (v: unknown): string | undefined => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 16) : undefined)
 const hhmm = (v: unknown): string | undefined => (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : undefined)
+const mins = (v: unknown): number | undefined => {
+  const n = num(v)
+  return n !== undefined && n > 0 && n <= 1440 ? Math.round(n) : undefined
+}
 const id = (v: unknown) => str(v, 40) ?? Math.random().toString(36).slice(2, 10)
 const arr = <T>(v: unknown, f: (x: unknown) => T | null, max = 300): T[] =>
   Array.isArray(v)
@@ -53,7 +57,17 @@ function cleanBlock(v: unknown): Block | null {
   const from = hhmm(b?.from)
   if (!b || !title || !from) return null
   const options = arr(b.options, cleanOption, 20)
-  return strip({ id: id(b.id), title, icon: str(b.icon, 8), from, to: hhmm(b.to), place: cleanPlace(b.place) ?? undefined, options: options.length ? options : undefined })
+  return strip({
+    id: id(b.id),
+    title,
+    icon: str(b.icon, 8),
+    from,
+    to: hhmm(b.to),
+    dur: mins(b.dur),
+    fixed: b.fixed === true || undefined,
+    place: cleanPlace(b.place) ?? undefined,
+    options: options.length ? options : undefined,
+  })
 }
 
 function cleanStop(v: unknown): Stop | null {
@@ -66,10 +80,8 @@ function cleanStop(v: unknown): Stop | null {
     place,
     time: str(s.time, 5),
     end: hhmm(s.end),
-    dur: (() => {
-      const n = num(s.dur)
-      return n !== undefined && n > 0 && n <= 1440 ? Math.round(n) : undefined
-    })(),
+    dur: mins(s.dur),
+    fixed: s.fixed === true || undefined,
     event: s.event === true || undefined,
     link: link && /^https?:\/\//.test(link) ? link : undefined,
     notes: str(s.notes, 1000),
@@ -86,6 +98,7 @@ function cleanDay(v: unknown): Day | null {
   return strip({
     date: dt.slice(0, 10),
     title: str(d.title, 80),
+    start: hhmm(d.start),
     stops: arr(d.stops, cleanStop, 60),
     blocks: blocks.length ? blocks : undefined,
     order: order.length ? order : undefined,

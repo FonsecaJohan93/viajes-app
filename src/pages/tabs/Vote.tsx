@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import type { Block, Place, Trip, VoteOption } from '../../types'
 import { reloadTrip, updateTrip, useStore } from '../../lib/store'
-import { fmtDay, uid } from '../../lib/trip'
+import { clock, dayPlan, fmtDay, uid } from '../../lib/trip'
 import { mapsPlaceUrl } from '../../lib/geo'
 import PlaceSearch from '../../components/PlaceSearch'
 import { Button, Sheet, inputClass } from '../../components/ui'
@@ -48,6 +48,7 @@ export function VoteSheet({ trip, blockId, onEdit, onClose }: { trip: Trip; bloc
   const { day, block } = hit
   const options = [...(block.options ?? [])].sort((a, b) => b.votes.length - a.votes.length)
   const lead = leader(block)
+  const when = dayPlan(trip, day).items.find((p) => p.id === blockId)!
   const name = (u: string) => (u === me ? 'tú' : (people[u] ?? u))
   const pending = trip.members.filter((m) => !(block.options ?? []).some((o) => o.votes.includes(m)))
 
@@ -109,8 +110,7 @@ export function VoteSheet({ trip, blockId, onEdit, onClose }: { trip: Trip; bloc
               {block.icon} {block.title}
             </div>
             <div className="text-sm text-slate-500">
-              Día {day + 1} · {fmtDay(trip.days[day].date)} · {block.from}
-              {block.to ? `–${block.to}` : ''}
+              Día {day + 1} · {fmtDay(trip.days[day].date)} · {clock(when.start)}–{clock(when.end)}
             </div>
           </div>
           <button className="text-sm font-semibold text-accent" onClick={onEdit}>

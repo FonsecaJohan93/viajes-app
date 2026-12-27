@@ -1,6 +1,24 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { balances, coordsFromText, dayItems, dayPath, dayPlaces, dayWarnings, itemId, moveDay, moveItem, datesBetween, nameFromMapsUrl, syncDays } from './trip.ts'
+import {
+  balances,
+  coordsFromText,
+  clock,
+  dayItems,
+  dayPath,
+  dayPlaces,
+  dayPlan,
+  itemId,
+  moveDay,
+  moveItem,
+  moveTo,
+  putItem,
+  saveItem,
+  setDur,
+  datesBetween,
+  nameFromMapsUrl,
+  syncDays,
+} from './trip.ts'
 import { km } from './geo.ts'
 import { cleanTrip } from './clean.ts'
 import { SAMPLE_TRIPS } from './seed.ts'
@@ -121,29 +139,84 @@ test('dayPath: Día 1 desde el aeropuerto, los demás desde el alojamiento, el �
   )
 })
 
-test('moveItem: subir/bajar intercambia el orden y corre los horarios según la duración', () => {
-  const P = (name: string) => ({ name, lat: 1, lon: 1 })
-  const d = {
-    date: 'a',
-    stops: [{ id: 'cat', place: P('Catedral'), time: '14:00', dur: 60 }],
-    blocks: [
-      { id: 'parchar', title: 'Parchar', from: '10:00', to: '12:00' },
-      { id: 'alm', title: 'Almuerzo', from: '12:00', to: '13:30' },
-    ],
-  } as any
-  assert.deepEqual(dayItems(d).map(itemId), ['parchar', 'alm', 'cat'])
-  moveItem(d, 'alm', -1) // almuerzo antes de parchar
-  assert.deepEqual(dayItems(d).map(itemId), ['alm', 'parchar', 'cat'])
-  assert.deepEqual([d.blocks[1].from, d.blocks[1].to, d.blocks[0].from, d.blocks[0].to], ['10:00', '11:30', '11:30', '13:30'])
-  moveItem(d, 'cat', -1) // la catedral antes de parchar: toma las 11:30 y parchar empieza a las 12:30
-  assert.deepEqual(dayItems(d).map(itemId), ['alm', 'cat', 'parchar'])
-  assert.equal(d.stops[0].time, '11:30')
-  assert.deepEqual([d.blocks[0].from, d.blocks[0].to], ['12:30', '14:30'])
-  assert.equal(dayWarnings(d).size, 0)
-  // algo nuevo con hora entra por hora aunque haya orden manual
-  d.stops.push({ id: 'cafe', place: P('Café'), time: '12:00' })
-  assert.deepEqual(dayItems(d).map(itemId), ['alm', 'cat', 'cafe', 'parchar'])
-  assert.match(dayWarnings(d).get('cafe')!, /Catedral.*12:30/)
+const At = (name: string, lat = 1, lon = 1) => ({ name, lat, lon })
+const mkTrip = (days: unknown[], extra = {}) => ({ days, ideas: [], ...extra }) as unknown as Trip
+const times = (t: Trip, di = 0) => dayPlan(t, di).items.map((p) => `${p.id} ${clock(p.start)}-${clock(p.end)}`)
+
+test('dayPlan: cada actividad empieza al terminar la anterior más el camino', () => {
+  const far = At('B', 1.03, 1) // ~3,3 km: 8 + 6 min → 15
+  const t = mkTrip([
+    {
+      date: 'a',
+      start: '09:00',
+      stops: [
+        { id: 'a', place: At('A'), dur: 60 },
+        { id: 'b', place: far, dur: 30 },
+        { id: 'c', place: { ...far, noLoc: true }, dur: 45 },
+      ],
+      order: ['a', 'b', 'c'],
+    },
+  ])
+  assert.deepEqual(times(t), ['a 09:00-10:00', 'b 10:15-10:45', 'c 10:45-11:30'])
+  setDur(t, 'a', 120)
+  assert.deepEqual(times(t), ['a 09:00-11:00', 'b 11:15-11:45', 'c 11:45-12:30'])
+  // Día 1: no arranca antes de llegar, y cuenta el camino desde el aeropuerto
+  Object.assign(t, { arriveTime: '10:00', arrivePlace: far })
+  assert.equal(times(t)[0], 'a 10:15-12:15')
+  // último día: avisa si no se alcanza a salir
+  Object.assign(t, { departPlace: At('X'), departTime: '13:00' })
+  assert.match(dayPlan(t, 0).leave!.warn!, /13:00/)
+})
+
+test('dayPlan: lo de hora fija no se corre; deja tiempo libre o avisa', () => {
+  const t = mkTrip([
+    {
+      date: 'a',
+      start: '18:00',
+      stops: [
+        { id: 'a', place: At('A'), dur: 60 },
+        { id: 'show', place: At('S'), dur: 90, time: '20:00', event: true },
+      ],
+      order: ['a', 'show'],
+    },
+  ])
+  assert.deepEqual(times(t), ['a 18:00-19:00', 'show 20:00-21:30'])
+  assert.equal(dayPlan(t, 0).items[1].gap, 60)
+  setDur(t, 'a', 150)
+  assert.match(dayPlan(t, 0).items[1].warn!, /20:30.*20:00/)
+  setDur(t, 'a', 30)
+  // algo nuevo cabe en el hueco antes de la función
+  putItem(t, { kind: 'stop', s: { id: 'n', place: At('N'), dur: 45 }, i: 0 }, 0)
+  assert.deepEqual(times(t), ['a 18:00-18:30', 'n 18:30-19:15', 'show 20:00-21:30'])
+  // quitarle la hora fija lo vuelve a encadenar en su puesto
+  saveItem(t, { kind: 'stop', s: { id: 'show', place: At('S'), dur: 90 }, i: 0 }, 0)
+  assert.equal(times(t)[2], 'show 19:15-20:45')
+})
+
+test('días de antes (con horas a mano): arrancan a la hora más temprana y no saltan al reordenar', () => {
+  const t = mkTrip([
+    {
+      date: 'a',
+      stops: [{ id: 'cat', place: At('Catedral'), time: '14:00', dur: 60 }],
+      blocks: [
+        { id: 'parchar', title: 'Parchar', from: '10:00', to: '12:00' },
+        { id: 'alm', title: 'Almuerzo', from: '12:00', to: '13:30' },
+      ],
+    },
+    { date: 'b', stops: [] },
+  ])
+  assert.deepEqual(times(t), ['parchar 10:00-12:00', 'alm 12:00-13:30', 'cat 13:30-14:30'])
+  moveItem(t, 'parchar', 1)
+  assert.deepEqual(times(t), ['alm 10:00-11:30', 'parchar 11:30-13:30', 'cat 13:30-14:30'])
+  moveItem(t, 'cat', -1)
+  assert.deepEqual(times(t), ['alm 10:00-11:30', 'cat 11:30-12:30', 'parchar 12:30-14:30'])
+  moveTo(t, 'cat', 0, null)
+  assert.deepEqual(dayItems(t.days[0]).map(itemId), ['alm', 'parchar', 'cat'])
+  // a otro día, y sobrevive a la validación del servidor
+  moveTo(t, 'parchar', 1, null)
+  const c = cleanTrip({ ...JSON.parse(JSON.stringify(SAMPLE_TRIPS[0])), days: t.days.map((d, i) => ({ ...d, date: `2027-01-0${i + 1}` })) })!
+  assert.deepEqual(times(c as Trip), ['alm 10:00-11:30', 'cat 11:30-12:30'])
+  assert.deepEqual(times(c as Trip, 1), ['parchar 09:00-11:00'])
 })
 
 test('km Manizales–Cali ≈ 180 km', () => {
@@ -195,5 +268,5 @@ test('moveDay intercambia o junta días sin cambiar las fechas', () => {
     ['b', 'a'],
   )
   assert.equal(m.days[1].title, 'Uno')
-  assert.equal(m.days[1].order, undefined)
+  assert.deepEqual(m.days[1].order, ['b', 'a', 'k'])
 })

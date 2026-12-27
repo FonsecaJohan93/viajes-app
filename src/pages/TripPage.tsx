@@ -15,7 +15,7 @@ import Group from './tabs/Group'
 
 const TABS = [
   ['itinerario', '🗓️ Itinerario'],
-  ['fotos', '📸 Fotos'],
+  ['fotos', '📸 Bio'],
   ['mapa', '🗺️ Mapa'],
   ['explorar', '✨ Explorar'],
   ['gastos', '💰 Gastos'],
@@ -59,7 +59,11 @@ export default function TripPage() {
             <span className="text-xs text-slate-400" aria-live="polite">
               {saving ? 'Guardando…' : ''}
             </span>
-            <Link to={`/viaje/${trip.id}/grupo`} replace className="flex items-center gap-1 rounded-full bg-accent-soft px-3 py-1.5 text-sm font-semibold text-accent active:brightness-95">
+            <Link
+              to={`/viaje/${trip.id}/grupo`}
+              replace
+              className="flex items-center gap-1 rounded-full bg-accent-soft px-3 py-1.5 text-sm font-semibold text-accent active:brightness-95"
+            >
               👥 {trip.members.length > 1 ? trip.members.length : 'Invitar'}
             </Link>
           </>

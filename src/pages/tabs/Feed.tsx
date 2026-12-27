@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Stop, Trip } from '../../types'
 import * as api from '../../lib/api'
 import { updateTrip } from '../../lib/store'
-import { dayItems, fmtDay, fromMin, itemDur, toMin } from '../../lib/trip'
+import { clock, dayPlan, fmtDay } from '../../lib/trip'
 import { fmtKm, km, mapsPlaceUrl } from '../../lib/geo'
 import { DAY_COLORS } from '../../components/TripMap'
 import { Button, Empty } from '../../components/ui'
@@ -151,6 +151,7 @@ export default function Feed({ trip }: { trip: Trip }) {
         if (filter !== 'all' && filter !== di) return null
         if (!d.stops.length && filter === 'all') return null
         const color = DAY_COLORS[di % DAY_COLORS.length]
+        const plan = dayPlan(trip, di).items
         return (
           <section key={d.date} className="space-y-4">
             <h2 className="flex items-baseline gap-2 px-1">
@@ -162,24 +163,24 @@ export default function Feed({ trip }: { trip: Trip }) {
             </h2>
             {!!d.blocks?.length && (
               <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
-                {d.blocks.map((b) => (
-                  <span key={b.id} className="shrink-0 rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">
-                    {b.icon} {b.from}
-                    {b.to ? `–${b.to}` : ''} {b.title}
-                    {b.place && b.place.name !== b.title ? ` · 📍 ${b.place.name}` : ''}
-                  </span>
-                ))}
+                {plan.map(({ x, id, start, end }) =>
+                  x.kind === 'block' ? (
+                    <span key={id} className="shrink-0 rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">
+                      {x.b.icon} {clock(start)}–{clock(end)} {x.b.title}
+                      {x.b.place && x.b.place.name !== x.b.title ? ` · 📍 ${x.b.place.name}` : ''}
+                    </span>
+                  ) : null,
+                )}
               </div>
             )}
             {d.stops.length === 0 && <Empty icon="🗓️">Este día todavía no tiene lugares.</Empty>}
-            {dayItems(d).map((x, k, all) => {
+            {plan.map(({ x, start, end }, k, all) => {
               if (x.kind !== 'stop') return null
               const { s, i } = x
-              const dur = itemDur(x)
               const prev = all
                 .slice(0, k)
                 .reverse()
-                .find((y) => y.kind === 'stop')
+                .find((y) => y.x.kind === 'stop')?.x
               return (
                 <Post
                   tripId={trip.id}
@@ -187,11 +188,7 @@ export default function Feed({ trip }: { trip: Trip }) {
                   s={s}
                   n={k + 1}
                   color={color}
-                  sub={
-                    [s.time && (dur ? `${s.time}–${fromMin(toMin(s.time)! + dur)}` : s.time), s.event ? `🎟️ ${s.place.address ?? 'Evento'}` : s.place.kind]
-                      .filter(Boolean)
-                      .join(' · ') || fmtDay(d.date)
-                  }
+                  sub={[`${clock(start)}–${clock(end)}`, s.event ? `🎟️ ${s.place.address ?? 'Evento'}` : s.place.kind].filter(Boolean).join(' · ')}
                   prev={prev?.kind === 'stop' ? prev.s : undefined}
                   onEdit={() => setEditing({ day: di, i })}
                 />

@@ -1,4 +1,6 @@
 import type { Block, Day, Expense, Place, Stop, Trip } from '../types.ts'
+import { travelMin } from './geo.ts'
+import { durFor } from './propose.ts'
 
 /** Lógica pura de viajes: fechas, días, totales. La usan cliente y servidor. */
 
@@ -140,7 +142,7 @@ export const fmtDur = (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m / 60
 
 export const itemStart = (x: DayItem) => (x.kind === 'stop' ? x.s.time : x.b.from)
 
-/** Duración en minutos (paradas: dur o fin−inicio; franjas: hasta−desde). */
+/** Duración definida, en minutos (datos viejos: fin−inicio en eventos, hasta−desde en franjas). */
 export function itemDur(x: DayItem): number | undefined {
   if (x.kind === 'stop') {
     if (x.s.dur) return x.s.dur
@@ -148,66 +150,223 @@ export function itemDur(x: DayItem): number | undefined {
     const b = toMin(x.s.end)
     return a !== undefined && b !== undefined && b > a ? b - a : undefined
   }
+  if (x.b.dur) return x.b.dur
   const a = toMin(x.b.from)
   const b = toMin(x.b.to)
   return a !== undefined && b !== undefined && b > a ? b - a : undefined
 }
 
-export const itemEnd = (x: DayItem) => {
-  const a = toMin(itemStart(x))
-  const d = itemDur(x)
-  return a !== undefined && d !== undefined ? a + d : undefined
+/** Duración que cuenta en el horario: la definida o un estimado según el tipo de lugar. */
+export const durOf = (x: DayItem) => itemDur(x) ?? (x.kind === 'stop' ? durFor(x.s.place.kind) : 60)
+
+/** Hora fija en minutos, si la tiene (los eventos con hora siempre son a hora fija). */
+export function fixedAt(x: DayItem): number | undefined {
+  if (x.kind === 'stop') return x.s.fixed || x.s.event ? toMin(x.s.time) : undefined
+  return x.b.fixed ? toMin(x.b.from) : undefined
 }
 
-/** Cambia la hora de inicio conservando la duración. */
-function setStart(x: DayItem, h: string) {
-  const d = itemDur(x)
-  if (x.kind === 'stop') {
-    x.s.time = h
-    if (d !== undefined) x.s.dur = d
-    x.s.end = undefined
-  } else {
-    x.b.from = h
-    x.b.to = d !== undefined ? fromMin(toMin(h)! + d) : x.b.to
-  }
+/** Minutos → "HH:MM" dando la vuelta a medianoche (un concierto que termina a la 01:00). */
+export const clock = (m: number) => fromMin(((Math.round(m) % 1440) + 1440) % 1440)
+
+const placeOf = (x: DayItem): Place | undefined => {
+  const p = x.kind === 'stop' ? x.s.place : x.b.place
+  return p && !p.noLoc ? p : undefined
+}
+
+export interface Planned {
+  x: DayItem
+  id: string
+  /** minutos del día (puede pasar de 1440) */
+  start: number
+  end: number
+  dur: number
+  /** camino desde el lugar anterior */
+  travel: number
+  /** tiempo libre antes de algo con hora fija */
+  gap: number
+  fixed: boolean
+  warn?: string
+}
+
+export interface DayPlan {
+  /** a qué hora se arranca */
+  start: number
+  end: number
+  items: Planned[]
+  /** último día: camino al aeropuerto/terminal y a qué hora se llega */
+  leave?: { travel: number; at: number; warn?: string }
+}
+
+type PlanTrip = Pick<Trip, 'base' | 'arrivePlace' | 'departPlace' | 'arriveTime' | 'departTime' | 'days'>
+
+/** Hora de arranque. `old`: sale de las horas que se ponían a mano antes (la más temprana). */
+function departure(t: PlanTrip, di: number, items: DayItem[]): { at: number; old: boolean } {
+  const d = t.days[di]
+  const arrive = di === 0 ? toMin(t.arriveTime) : undefined
+  const own = toMin(d.start)
+  if (own !== undefined) return { at: Math.max(own, arrive ?? 0), old: false }
+  const from = dayStart(t, di)
+  const first = items[0] && placeOf(items[0])
+  const travel = from && first ? travelMin(from, first) : 0
+  const stored = items
+    .filter((x) => fixedAt(x) === undefined && !(x.kind === 'block' && x.b.dur))
+    .map((x) => toMin(itemStart(x)))
+    .filter((m) => m !== undefined)
+  const old = stored.length > 0
+  const fix = items[0] && fixedAt(items[0])
+  const at = fix !== undefined ? fix - travel : old ? Math.min(...stored) - travel : (arrive ?? 9 * 60)
+  return { at: Math.max(at, arrive ?? 0, 0), old }
 }
 
 /**
- * Sube (-1) o baja (+1) un elemento del día. Los dos que se cruzan intercambian
- * horario: el que queda primero toma la hora del otro y el segundo empieza
- * cuando termina el primero (según su duración).
+ * Horario del día: cada actividad solo tiene duración y empieza cuando termina la
+ * anterior más el camino. Las de hora fija no se corren: antes queda tiempo libre o,
+ * si no se alcanza a llegar, un aviso.
  */
-export function moveItem(d: Day, id: string, dir: -1 | 1): void {
-  const items = dayItems(d)
-  const k = items.findIndex((x) => itemId(x) === id)
-  const j = k + dir
-  if (k < 0 || j < 0 || j >= items.length) return
-  const [first, second] = k < j ? [items[k], items[j]] : [items[j], items[k]]
-  const start = itemStart(first)
-  items[Math.min(k, j)] = second
-  items[Math.max(k, j)] = first
-  if (start) {
-    setStart(second, start)
-    const d2 = itemDur(second)
-    if (d2 !== undefined) setStart(first, fromMin(toMin(start)! + d2))
+export function dayPlan(t: PlanTrip, di: number): DayPlan {
+  const list = dayItems(t.days[di])
+  const start = departure(t, di, list).at
+  let at = start
+  let last = dayStart(t, di)
+  const items = list.map((x, k): Planned => {
+    const p = placeOf(x)
+    const travel = p && last ? travelMin(last, p) : 0
+    if (p) last = p
+    const ready = at + travel
+    const fix = fixedAt(x)
+    const begin = fix ?? ready
+    const dur = durOf(x)
+    const warn =
+      fix !== undefined && ready > fix
+        ? `No alcanzas: llegarías a las ${clock(ready)} y es a las ${clock(fix)}`
+        : begin >= 1440
+          ? 'Queda después de medianoche: acorta algo o pásalo a otro día'
+          : undefined
+    at = begin + dur
+    return { x, id: itemId(x), start: begin, end: at, dur, travel, gap: k > 0 ? Math.max(0, begin - ready) : 0, fixed: fix !== undefined, warn }
+  })
+  const plan: DayPlan = { start, end: at, items }
+  if (di === t.days.length - 1 && t.departPlace && items.length) {
+    const travel = last ? travelMin(last, t.departPlace) : 0
+    const out = toMin(t.departTime)
+    plan.leave = { travel, at: at + travel, warn: out !== undefined && at + travel > out ? `Llegarías a las ${clock(at + travel)} y sales a las ${t.departTime}` : undefined }
   }
+  return plan
+}
+
+/** Antes de cambiar un día: deja escritos el orden y el arranque que se están viendo. */
+function freeze(t: Trip, di: number) {
+  const d = t.days[di]
+  const items = dayItems(d)
+  const dep = departure(t, di, items)
+  if (dep.old) d.start = fromMin(dep.at)
   d.order = items.map(itemId)
 }
 
-/** Avisos: elementos que empiezan antes de que termine el anterior con hora y duración. */
-export function dayWarnings(d: Day): Map<string, string> {
-  const out = new Map<string, string>()
-  let prev: { end: number; name: string } | undefined
-  for (const x of dayItems(d)) {
-    const a = toMin(itemStart(x))
-    if (a === undefined) continue
-    if (prev && a < prev.end) out.set(itemId(x), `Empieza antes de que termine «${prev.name}» (${fromMin(prev.end)})`)
-    const e = itemEnd(x)
-    const name = x.kind === 'stop' ? x.s.place.name : x.b.title
-    const end = e ?? a
-    if (!prev || end >= prev.end) prev = { end, name }
+/** Dónde está una parada o franja: día (-1 = ideas) y el elemento. */
+export function findItem(t: Trip, id: string): { day: number; x: DayItem } | undefined {
+  for (const [day, d] of t.days.entries()) {
+    const x = dayItems(d).find((y) => itemId(y) === id)
+    if (x) return { day, x }
   }
-  return out
+  const i = t.ideas.findIndex((s) => s.id === id)
+  return i < 0 ? undefined : { day: -1, x: { kind: 'stop', s: t.ideas[i], i } }
+}
+
+/** Saca una parada o franja de donde esté. */
+export function removeItem(t: Trip, id: string): Trip {
+  const hit = findItem(t, id)
+  if (!hit) return t
+  if (hit.day < 0) {
+    t.ideas = t.ideas.filter((s) => s.id !== id)
+    return t
+  }
+  freeze(t, hit.day)
+  const d = t.days[hit.day]
+  d.stops = d.stops.filter((s) => s.id !== id)
+  d.blocks = d.blocks?.filter((b) => b.id !== id)
+  d.order = d.order!.filter((y) => y !== id)
+  return t
+}
+
+/** Antes de cuál va algo nuevo: lo de hora fija, según su hora; lo demás al final, o en el hueco antes de un cierre a hora fija. */
+function slot(t: Trip, di: number, x: DayItem): string | undefined {
+  const { items } = dayPlan(t, di)
+  const fix = fixedAt(x)
+  if (fix !== undefined) return items.find((y) => y.start > fix)?.id
+  const last = items[items.length - 1]
+  if (!last?.fixed) return undefined
+  const room = items.length > 1 ? last.gap : last.start - 9 * 60
+  return room >= durOf(x) ? last.id : undefined
+}
+
+/**
+ * Pone una parada o franja (nueva o que ya estaba) en un día, antes de `before`
+ * (null = al final; sin decir = donde mejor quede). Día -1 = ideas (solo paradas).
+ */
+export function putItem(t: Trip, x: DayItem, day: number, before?: string | null): Trip {
+  const id = itemId(x)
+  // la hora solo se guarda si es fija; la duración se conserva
+  if (x.kind === 'stop') {
+    const dur = itemDur(x)
+    const s: Stop = { ...x.s, dur, end: undefined, time: fixedAt(x) === undefined ? undefined : x.s.time }
+    x = { ...x, s }
+    if (day < 0) {
+      removeItem(t, id)
+      t.ideas.push(s)
+      return t
+    }
+  } else {
+    if (day < 0) return t
+    x = { ...x, b: { ...x.b, dur: durOf(x), to: undefined } }
+  }
+  removeItem(t, id)
+  freeze(t, day)
+  const target = before === undefined ? slot(t, day, x) : before
+  const d = t.days[day]
+  if (x.kind === 'stop') d.stops.push(x.s)
+  else d.blocks = [...(d.blocks ?? []), x.b]
+  const k = target ? d.order!.indexOf(target) : -1
+  d.order!.splice(k < 0 ? d.order!.length : k, 0, id)
+  return t
+}
+
+/** Guarda cambios de una parada o franja: se queda en su puesto salvo que cambie de día o de hora fija. */
+export function saveItem(t: Trip, x: DayItem, day: number): Trip {
+  const id = itemId(x)
+  const cur = findItem(t, id)
+  const fix = fixedAt(x)
+  if (!cur || cur.day !== day || (fix !== undefined && fix !== fixedAt(cur.x))) return putItem(t, x, day)
+  if (day < 0) {
+    t.ideas = t.ideas.map((s) => (s.id === id && x.kind === 'stop' ? x.s : s))
+    return t
+  }
+  freeze(t, day)
+  const order = t.days[day].order!
+  return putItem(t, x, day, order[order.indexOf(id) + 1] ?? null)
+}
+
+/** Mueve a otro puesto o a otro día (arrastrar): queda antes de `before`, o al final con null. */
+export function moveTo(t: Trip, id: string, day: number, before: string | null): Trip {
+  const cur = findItem(t, id)
+  return !cur || before === id ? t : putItem(t, cur.x, day, before)
+}
+
+/** Sube (-1) o baja (+1) un puesto dentro del día. */
+export function moveItem(t: Trip, id: string, dir: -1 | 1): Trip {
+  const cur = findItem(t, id)
+  if (!cur || cur.day < 0) return t
+  const ids = dayItems(t.days[cur.day]).map(itemId)
+  const k = ids.indexOf(id) + dir
+  if (k < 0 || k >= ids.length) return t
+  return moveTo(t, id, cur.day, (dir < 0 ? ids[k] : ids[k + 1]) ?? null)
+}
+
+/** Cambia solo la duración; lo que sigue se corre. */
+export function setDur(t: Trip, id: string, dur: number | undefined): Trip {
+  const cur = findItem(t, id)
+  if (!cur) return t
+  return saveItem(t, cur.x.kind === 'stop' ? { ...cur.x, s: { ...cur.x.s, dur, end: undefined } } : { ...cur.x, b: { ...cur.x.b, dur: dur ?? 60 } }, cur.day)
 }
 
 /** Los lugares del día en orden (paradas + franjas con lugar), para distancias, mapa y ruta. */
@@ -256,7 +415,7 @@ export function nameFromMapsUrl(s: string): string | undefined {
 
 /**
  * Pasa todo lo de un día (lugares, eventos, franjas, título y orden) a otro día.
- * `swap`: lo del otro día viene a este. `merge`: se suma a lo que ya tenga (se acomoda por hora).
+ * `swap`: lo del otro día viene a este. `merge`: se suma a lo que ya tenga, intercalado según la hora que tenía cada cosa.
  */
 export function moveDay(t: Trip, from: number, to: number, mode: 'swap' | 'merge'): Trip {
   const a = t.days[from]
@@ -269,10 +428,16 @@ export function moveDay(t: Trip, from: number, to: number, mode: 'swap' | 'merge
     t.days[to] = { ...ca, date: db }
     return t
   }
+  const start = (di: number) => new Map(dayPlan(t, di).items.map((p) => [p.id, p.start]))
+  const at = new Map([...start(to), ...start(from)])
+  const busy = dayItems(b).length > 0
+  freeze(t, from)
+  freeze(t, to)
+  if (!busy) b.start = a.start
+  b.order = [...b.order!, ...a.order!].sort((x, y) => at.get(x)! - at.get(y)!)
   b.stops = [...b.stops, ...a.stops]
   if (a.blocks?.length) b.blocks = [...(b.blocks ?? []), ...a.blocks]
   b.title = b.title ?? a.title
-  b.order = undefined
   t.days[from] = { date: da, stops: [] }
   return t
 }

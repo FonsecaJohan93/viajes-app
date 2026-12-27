@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Place, Trip } from '../../types'
 import * as api from '../../lib/api'
 import { updateTrip } from '../../lib/store'
-import { dayStart, fmtDay, fmtDur, fromMin, toMin, uid } from '../../lib/trip'
+import { clock, dayPath, dayPlan, dayStart, fmtDay, fmtDur, fromMin, putItem, removeItem, toMin, uid } from '../../lib/trip'
 import { proposeDay, type ProposedStop } from '../../lib/propose'
 import LocationPicker from '../../components/LocationPicker'
 import { Button, ErrorBox, Field, inputClass, Sheet } from '../../components/ui'
@@ -21,7 +21,11 @@ export default function ProposeSheet({ trip, day, onClose }: { trip: Trip; day: 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const start = dayStart(trip, day)
+  // si se deja lo que ya hay, la propuesta sigue desde donde termina el día
+  const now = dayPlan(trip, day)
+  const append = !replace && now.items.length > 0
+  const stay = dayPath({ ...trip, departPlace: undefined }, day)
+  const start = append ? stay[stay.length - 1] : dayStart(trip, day)
   const end = last ? trip.departPlace : undefined
   const city = where?.name.split(',')[0] ?? ''
   // lo que ya está en algún día no se vuelve a proponer
@@ -35,7 +39,7 @@ export default function ProposeSheet({ trip, day, onClose }: { trip: Trip; day: 
           center: where,
           start,
           end,
-          from: toMin(from) ?? 510,
+          from: append ? now.end : (toMin(from) ?? 510),
           until: toMin(until) ?? 1140,
           skip: new Set([...inTrip, ...extra]),
         })
@@ -62,18 +66,20 @@ export default function ProposeSheet({ trip, day, onClose }: { trip: Trip; day: 
   const apply = () => {
     const picks = result.map((x) => ({ id: uid(), x }))
     updateTrip(trip.id, (t) => {
-      const dd = t.days[day]
-      if (replace) {
-        t.ideas.push(...dd.stops)
-        dd.stops = []
-        dd.blocks = dd.blocks?.filter((b) => b.options?.length)
-        dd.order = undefined
+      if (!append) {
+        // las franjas con votación se quedan (van después de la propuesta)
+        for (const s of [...t.days[day].stops]) putItem(t, { kind: 'stop', s, i: 0 }, -1)
+        for (const b of [...(t.days[day].blocks ?? [])]) if (!b.options?.length) removeItem(t, b.id)
+        t.days[day].start = from || undefined
       }
+      const keep = append ? null : (t.days[day].order?.[0] ?? null)
       for (const { id, x } of picks) {
-        if (dd.stops.some((s) => s.id === id)) continue
-        dd.stops.push({ id, place: x.place, time: fromMin(x.at), dur: x.dur, notes: x.lunch ? '🍽️ Almuerzo' : undefined })
+        // si el almuerzo espera al mediodía, esa hora queda fija
+        const wait = x.lunch && x.at === 12 * 60
+        const s = { id, place: x.place, dur: x.dur, notes: x.lunch ? '🍽️ Almuerzo' : undefined, ...(wait && { time: fromMin(x.at), fixed: true }) }
+        putItem(t, { kind: 'stop', s, i: 0 }, day, keep)
       }
-      dd.stops.sort((a, b) => (a.time ?? '99').localeCompare(b.time ?? '99'))
+      const dd = t.days[day]
       if (!dd.title && where && city) dd.title = city
       return t
     })
@@ -88,7 +94,7 @@ export default function ProposeSheet({ trip, day, onClose }: { trip: Trip; day: 
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label={start ? `Salir de ${start.name.split(',')[0]}` : 'Empezar'}>
-            <input type="time" className={inputClass} value={from} onChange={(e) => setFrom(e.target.value)} />
+            <input type="time" className={inputClass} disabled={append} value={append ? clock(now.end) : from} onChange={(e) => setFrom(e.target.value)} />
           </Field>
           <Field label={end ? `Estar en ${end.name.split(' ').slice(0, 2).join(' ')}` : 'Terminar'}>
             <input type="time" className={inputClass} value={until} onChange={(e) => setUntil(e.target.value)} />

@@ -20,8 +20,10 @@ export interface Place {
 export interface Stop {
   id: string
   place: Place
-  /** "09:30" */
+  /** Hora fija "HH:MM" (con `fixed`, o eventos). Sin hora fija el inicio se calcula: ver dayPlan. */
   time?: string
+  /** Empieza sí o sí a `time` (reserva, función…) */
+  fixed?: boolean
   /** Hora de fin (eventos viejos; ahora se usa dur) */
   end?: string
   /** Duración en minutos */
@@ -50,9 +52,12 @@ export interface Block {
   id: string
   title: string
   icon?: string
-  /** "HH:MM" */
+  /** "HH:MM": solo manda con `fixed`; si no, el inicio se calcula (ver dayPlan) */
   from: string
   to?: string
+  /** Duración en minutos (franjas viejas: hasta − desde) */
+  dur?: number
+  fixed?: boolean
   /** lugar opcional (restaurante del desayuno…): cuenta en distancias y en el mapa */
   place?: Place
   options?: VoteOption[]
@@ -74,6 +79,8 @@ export interface Day {
   /** AAAA-MM-DD */
   date: string
   title?: string
+  /** Hora a la que arranca el día ("HH:MM"); de ahí se encadenan las actividades */
+  start?: string
   stops: Stop[]
   blocks?: Block[]
   /** Orden elegido a mano (ids de paradas y franjas). Lo que no esté aquí se acomoda por hora. */

@@ -5,8 +5,34 @@ import { updateTrip, useStore } from '../../lib/store'
 import * as api from '../../lib/api'
 import { VoteSheet, findBlock, leader } from './Vote'
 import ProposeSheet from './Propose'
-import { dayItems, dayPath, dayStart, dayWarnings, datesBetween, fmtDay, fmtDur, fromMin, itemDur, moveDay, moveItem, syncDays, toMin, uid } from '../../lib/trip'
-import { fmtKm, km, mapsPlaceUrl, mapsRouteUrl, travelHint } from '../../lib/geo'
+import {
+  clock,
+  dayPath,
+  dayPlan,
+  dayStart,
+  datesBetween,
+  durOf,
+  findItem,
+  fixedAt,
+  fmtDay,
+  fmtDur,
+  itemDur,
+  moveDay,
+  moveItem,
+  moveTo,
+  putItem,
+  removeItem,
+  saveItem,
+  setDur as setItemDur,
+  syncDays,
+  toMin,
+  uid,
+  type DayItem,
+  type Planned,
+} from '../../lib/trip'
+import { mapsPlaceUrl, mapsRouteUrl } from '../../lib/geo'
+import { useDrag } from '../../lib/useDrag'
+import Leg, { type From } from '../../components/Leg'
 import PlaceSearch from '../../components/PlaceSearch'
 import LocationPicker from '../../components/LocationPicker'
 import { DAY_COLORS } from '../../components/TripMap'
@@ -17,36 +43,23 @@ export type Loc = { day: number; i: number }
 
 const listOf = (t: Trip, day: number) => (day < 0 ? t.ideas : t.days[day].stops)
 
-export function moveStop(t: Trip, from: Loc, toDay: number, toIndex?: number): Trip {
-  const src = listOf(t, from.day)
-  const [s] = src.splice(from.i, 1)
-  const dst = listOf(t, toDay)
-  dst.splice(toIndex ?? dst.length, 0, s)
-  return t
-}
+const asItem = (s: Stop): DayItem => ({ kind: 'stop', s, i: 0 })
 
 export function addStop(tripId: string, day: number, place: Place) {
-  updateTrip(tripId, (t) => (listOf(t, day).push({ id: uid(), place }), t))
-}
-
-function sortByTime(stops: Stop[]) {
-  return [...stops].sort((a, b) => (a.time ?? '99').localeCompare(b.time ?? '99'))
-}
-
-/** Al cambiar la hora a mano, el elemento deja el orden manual y se acomoda por hora. */
-function unorder(t: Trip, id: string) {
-  for (const d of t.days) if (d.order) d.order = d.order.filter((x) => x !== id)
+  const id = uid()
+  updateTrip(tripId, (t) => putItem(t, asItem({ id, place }), day))
 }
 
 const DURS = [15, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 480]
 
-function DurSelect({ value, onChange, label = 'Duración' }: { value?: number; onChange: (m: number | undefined) => void; label?: string }) {
-  const opts = value && !DURS.includes(value) ? [...DURS, value].sort((a, b) => a - b) : DURS
+const dursWith = (v?: number) => (v && !DURS.includes(v) ? [...DURS, v].sort((a, b) => a - b) : DURS)
+
+function DurSelect({ value, onChange, label = 'Duración', auto }: { value?: number; onChange: (m: number | undefined) => void; label?: string; auto?: number }) {
   return (
     <Field label={label}>
       <select className={inputClass} value={value ?? ''} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : undefined)}>
-        <option value="">Sin definir</option>
-        {opts.map((m) => (
+        {auto && <option value="">Auto · {fmtDur(auto)}</option>}
+        {dursWith(value).map((m) => (
           <option key={m} value={m}>
             {fmtDur(m)}
           </option>
@@ -56,21 +69,86 @@ function DurSelect({ value, onChange, label = 'Duración' }: { value?: number; o
   )
 }
 
-/** Hora de inicio–fin para mostrar ("14:00–15:30"). */
-const range = (start?: string, dur?: number) => (start ? `${start}${dur ? `–${fromMin(toMin(start)! + dur)}` : ''}` : '')
-
-function Arrows({ onUp, onDown }: { onUp?: () => void; onDown?: () => void }) {
+/** Hora fija opcional: sin ella, empieza al terminar lo anterior más el camino. */
+function FixedTime({ on, time, auto, onChange }: { on: boolean; time: string; auto?: string; onChange: (on: boolean, time: string) => void }) {
   return (
-    <div className="flex flex-col self-center text-slate-400">
-      <button disabled={!onUp} onClick={onUp} className="px-1.5 py-0.5 leading-none disabled:opacity-20" aria-label="Subir">
+    <div className="rounded-xl bg-slate-100 p-3">
+      <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+        <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked, time || auto || '')} />
+        📌 Empieza a una hora fija
+      </label>
+      {on ? (
+        <input type="time" aria-label="Hora fija" className={`${inputClass} mt-2`} value={time} onChange={(e) => onChange(true, e.target.value)} />
+      ) : (
+        <p className="mt-1 text-xs text-slate-500">
+          {auto ? `Ahora empieza a las ${auto}. ` : ''}La hora se calcula sola, al terminar lo anterior más el camino. Fíjala si hay reserva, boletas o función.
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** Inicio calculado de algo que ya está en un día. */
+function plannedStart(trip: Trip, day: number, id: string): string | undefined {
+  const p = day >= 0 ? dayPlan(trip, day).items.find((x) => x.id === id) : undefined
+  return p && clock(p.start)
+}
+
+type RowNav = {
+  p: Planned
+  n: number
+  prev?: From
+  color: string
+  onOpen: () => void
+  onUp?: () => void
+  onDown?: () => void
+  onDur: (m: number | undefined) => void
+  onGrab: (e: React.PointerEvent) => void
+}
+
+/** Subir, arrastrar y bajar. */
+function Handle({ onUp, onDown, onGrab }: Pick<RowNav, 'onUp' | 'onDown' | 'onGrab'>) {
+  return (
+    <div className="flex shrink-0 select-none flex-col items-center self-center text-slate-400">
+      <button disabled={!onUp} onClick={onUp} className="px-2 py-1 text-xs leading-none disabled:opacity-20" aria-label="Subir">
         ▲
       </button>
-      <button disabled={!onDown} onClick={onDown} className="px-1.5 py-0.5 leading-none disabled:opacity-20" aria-label="Bajar">
+      <span onPointerDown={onGrab} title="Arrastra para mover" className="cursor-grab touch-none px-2.5 py-2 text-xl leading-none active:cursor-grabbing">
+        ⠿
+      </span>
+      <button disabled={!onDown} onClick={onDown} className="px-2 py-1 text-xs leading-none disabled:opacity-20" aria-label="Bajar">
         ▼
       </button>
     </div>
   )
 }
+
+/** Duración que se cambia con un toque; lo que sigue se corre solo. */
+function DurChip({ p, onDur }: Pick<RowNav, 'p' | 'onDur'>) {
+  const own = itemDur(p.x)
+  return (
+    <span className="relative mt-1 inline-flex items-center rounded-full bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent">
+      ⏱️ {own ? '' : '~'}
+      {fmtDur(p.dur)} ▾
+      <select
+        aria-label="Cambiar duración"
+        className="absolute inset-0 w-full cursor-pointer text-base opacity-0"
+        value={own ?? ''}
+        onChange={(e) => onDur(e.target.value ? Number(e.target.value) : undefined)}
+      >
+        {p.x.kind === 'stop' && <option value="">Automática</option>}
+        {p.x.kind === 'block' && !own && <option value="">{fmtDur(p.dur)}</option>}
+        {dursWith(own).map((m) => (
+          <option key={m} value={m}>
+            {fmtDur(m)}
+          </option>
+        ))}
+      </select>
+    </span>
+  )
+}
+
+const span = (p: Planned) => `${p.fixed ? '📌 ' : ''}${clock(p.start)}–${clock(p.end)}`
 
 /** Icono amarillo en la esquina cuando se cruza con el anterior. */
 function Warn({ text }: { text?: string }) {
@@ -89,27 +167,24 @@ function Warn({ text }: { text?: string }) {
 export function StopEditor({ trip, loc, onClose }: { trip: Trip; loc: Loc; onClose: () => void }) {
   const s = listOf(trip, loc.day)[loc.i]
   const [time, setTime] = useState(s?.time ?? '')
-  const [dur, setDur] = useState<number | undefined>(s ? itemDur({ kind: 'stop', s, i: loc.i }) : undefined)
+  const [fixed, setFixed] = useState(!!s && fixedAt(asItem(s)) !== undefined)
+  const [dur, setDur] = useState<number | undefined>(s ? itemDur(asItem(s)) : undefined)
   const [notes, setNotes] = useState(s?.notes ?? '')
   const [day, setDay] = useState(loc.day)
   if (!s) return null
   if (s.event || s.place.source === 'manual') return <CustomStopSheet trip={trip} day={loc.day} loc={loc} onClose={onClose} />
   const save = () => {
     updateTrip(trip.id, (t) => {
-      const st = listOf(t, loc.day)[loc.i]
-      if ((st.time ?? '') !== time) unorder(t, st.id)
-      st.time = time || undefined
-      st.dur = dur
-      st.end = undefined
-      st.notes = notes || undefined
-      if (day !== loc.day) moveStop(t, loc, day)
-      if (day >= 0) t.days[day].stops = sortByTime(t.days[day].stops)
-      return t
+      // por id: alguien más pudo moverlo mientras se editaba
+      const cur = findItem(t, s.id)
+      if (cur?.x.kind !== 'stop') return t
+      const at = fixed && time ? time : undefined
+      return saveItem(t, asItem({ ...cur.x.s, time: at, fixed: at ? true : undefined, dur, end: undefined, notes: notes || undefined }), day === loc.day ? cur.day : day)
     })
     onClose()
   }
   const remove = () => {
-    updateTrip(trip.id, (t) => (listOf(t, loc.day).splice(loc.i, 1), t))
+    updateTrip(trip.id, (t) => removeItem(t, s.id))
     onClose()
   }
   return (
@@ -128,9 +203,7 @@ export function StopEditor({ trip, loc, onClose }: { trip: Trip; loc: Loc; onClo
           )}
         </div>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Hora">
-            <input type="time" className={inputClass} value={time} onChange={(e) => setTime(e.target.value)} />
-          </Field>
+          <DurSelect value={dur} onChange={setDur} label="¿Cuánto tiempo?" auto={durOf(asItem({ ...s, dur: undefined, end: undefined }))} />
           <Field label="Día">
             <select className={inputClass} value={day} onChange={(e) => setDay(Number(e.target.value))}>
               <option value={-1}>💡 Ideas (sin día)</option>
@@ -142,7 +215,7 @@ export function StopEditor({ trip, loc, onClose }: { trip: Trip; loc: Loc; onClo
             </select>
           </Field>
         </div>
-        <DurSelect value={dur} onChange={setDur} label="¿Cuánto tiempo?" />
+        {day >= 0 && <FixedTime on={fixed} time={time} auto={plannedStart(trip, loc.day, s.id)} onChange={(on, v) => (setFixed(on), setTime(v))} />}
         <Field label="Notas">
           <textarea className={`${inputClass} min-h-20`} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Horario, precio, qué pedir…" />
         </Field>
@@ -169,12 +242,12 @@ export function AddPlaceSheet({ trip, day, onClose }: { trip: Trip; day: number;
         <div className="mb-4">
           <div className="mb-2 text-sm font-medium text-slate-700">De tus ideas</div>
           <div className="flex flex-wrap gap-1.5">
-            {trip.ideas.map((s, i) => (
+            {trip.ideas.map((s) => (
               <button
                 key={s.id}
                 className="rounded-full bg-panel px-3 py-1.5 text-sm active:bg-accent-soft"
                 onClick={() => {
-                  updateTrip(trip.id, (t) => moveStop(t, { day: -1, i }, day))
+                  updateTrip(trip.id, (t) => moveTo(t, s.id, day, null))
                   onClose()
                 }}
               >
@@ -216,19 +289,6 @@ export function AddPlaceSheet({ trip, day, onClose }: { trip: Trip; day: number;
   )
 }
 
-/** Saca una parada de donde esté (por id). Devuelve dónde estaba. */
-function takeStop(t: Trip, id: string): { day: number; i: number } | null {
-  for (const day of [...t.days.keys(), -1]) {
-    const list = listOf(t, day)
-    const i = list.findIndex((x) => x.id === id)
-    if (i >= 0) {
-      list.splice(i, 1)
-      return { day, i }
-    }
-  }
-  return null
-}
-
 /** Lugar escrito a mano o evento (concierto, partido…): nombre, hora y ubicación opcional. Nuevo o editando. */
 export function CustomStopSheet({ trip, day, event, loc, onClose }: { trip: Trip; day: number; event?: boolean; loc?: Loc; onClose: () => void }) {
   const cur = loc ? listOf(trip, loc.day)[loc.i] : undefined
@@ -236,7 +296,9 @@ export function CustomStopSheet({ trip, day, event, loc, onClose }: { trip: Trip
   const [name, setName] = useState(cur?.place.name ?? '')
   const [kind, setKind] = useState(cur && !cur.event ? (cur.place.kind ?? '') : '')
   const [time, setTime] = useState(cur?.time ?? '')
-  const [dur, setDur] = useState<number | undefined>(cur ? itemDur({ kind: 'stop', s: cur, i: 0 }) : undefined)
+  // un evento nuevo casi siempre tiene hora; lo demás se encadena
+  const [fixed, setFixed] = useState(cur ? fixedAt(asItem(cur)) !== undefined : isEvent)
+  const [dur, setDur] = useState<number | undefined>(cur ? itemDur(asItem(cur)) : undefined)
   const [link, setLink] = useState(cur?.link ?? '')
   const [notes, setNotes] = useState(cur?.notes ?? '')
   const [toDay, setToDay] = useState(loc?.day ?? day)
@@ -253,28 +315,23 @@ export function CustomStopSheet({ trip, day, event, loc, onClose }: { trip: Trip
     const place: Place = where
       ? { ...where, name: title, address, kind: k ?? where.kind, noLoc: undefined }
       : { name: title, lat: trip.destination.lat, lon: trip.destination.lon, kind: k, source: 'manual', noLoc: true }
+    const at = fixed && time ? time : undefined
     const stop: Stop = {
       id,
       place,
-      time: time || undefined,
+      time: at,
+      fixed: at ? true : undefined,
       dur,
       event: isEvent || undefined,
       link: link.trim() || undefined,
       notes: notes.trim() || undefined,
       done: cur?.done,
     }
-    updateTrip(trip.id, (t) => {
-      if ((cur?.time ?? '') !== time) unorder(t, id)
-      const was = takeStop(t, id)
-      const dst = listOf(t, toDay)
-      dst.splice(was && was.day === toDay ? was.i : dst.length, 0, stop)
-      if (toDay >= 0 && stop.time) t.days[toDay].stops = sortByTime(t.days[toDay].stops)
-      return t
-    })
+    updateTrip(trip.id, (t) => saveItem(t, asItem(stop), toDay))
     onClose()
   }
   const remove = () => {
-    updateTrip(trip.id, (t) => (takeStop(t, id), t))
+    updateTrip(trip.id, (t) => removeItem(t, id))
     onClose()
   }
 
@@ -296,13 +353,10 @@ export function CustomStopSheet({ trip, day, event, loc, onClose }: { trip: Trip
           </Field>
         )}
         <div className="grid grid-cols-2 gap-3">
-          <Field label={isEvent ? 'Empieza' : 'Hora'}>
-            <input type="time" className={inputClass} value={time} onChange={(e) => setTime(e.target.value)} />
-          </Field>
-          <DurSelect value={dur} onChange={setDur} />
+          <DurSelect value={dur} onChange={setDur} auto={durOf(asItem({ id, place: { name, lat: 0, lon: 0, kind: isEvent ? 'Evento' : kind } }))} />
+          <DaySelect trip={trip} value={toDay} onChange={setToDay} />
         </div>
-        {time && dur ? <p className="-mt-2 text-xs text-slate-500">Termina a las {fromMin(toMin(time)! + dur)}</p> : null}
-        <DaySelect trip={trip} value={toDay} onChange={setToDay} />
+        {toDay >= 0 && <FixedTime on={fixed} time={time} auto={cur && loc && plannedStart(trip, loc.day, id)} onChange={(on, v) => (setFixed(on), setTime(v))} />}
         <Field label={isEvent ? 'Dónde es (opcional)' : 'Ubicación (opcional)'} hint="Con ubicación cuenta en las distancias del día y sale en el mapa.">
           <LocationPicker
             value={where}
@@ -375,7 +429,7 @@ function MoveDaySheet({ trip, day, onClose }: { trip: Trip; day: number; onClose
       <div className="space-y-4">
         <p className="text-sm text-slate-600">
           Pasa todo lo de este día ({count(d)} {count(d) === 1 ? 'cosa' : 'cosas'}
-          {d.title ? ` · “${d.title}”` : ''}) a otro día. Las horas se conservan.
+          {d.title ? ` · “${d.title}”` : ''}) a otro día. Se conservan el orden, las duraciones y las horas fijas.
         </p>
         <Field label="¿A qué día?">
           <select className={inputClass} value={to} onChange={(e) => setTo(Number(e.target.value))}>
@@ -398,7 +452,7 @@ function MoveDaySheet({ trip, day, onClose }: { trip: Trip; day: number; onClose
             {(
               [
                 ['swap', '🔁 Intercambiar', `Lo del Día ${to + 1} pasa al Día ${day + 1}.`],
-                ['merge', '➕ Juntar', `Todo queda en el Día ${to + 1}, acomodado por hora, y el Día ${day + 1} queda libre.`],
+                ['merge', '➕ Juntar', `Todo queda en el Día ${to + 1}, intercalado por hora, y el Día ${day + 1} queda libre.`],
               ] as const
             ).map(([k, label, hint]) => (
               <label key={k} className={`flex gap-2 rounded-xl p-3 text-sm ${mode === k ? 'bg-accent-soft' : 'bg-slate-100'}`}>
@@ -541,24 +595,21 @@ function DatesSheet({ trip, onClose }: { trip: Trip; onClose: () => void }) {
 
 /** Franja de horario (desayuno, parchar…): nueva o editando una existente. */
 function BlockSheet({ trip, day, block, onClose, onVote }: { trip: Trip; day: number; block?: Block; onClose: () => void; onVote: (id: string) => void }) {
-  const [b, setB] = useState<Block>(block ?? { id: uid(), title: '', icon: '☕', from: '09:00', to: '10:00' })
+  const [b, setB] = useState<Block>(block ? { ...block, dur: durOf({ kind: 'block', b: block }), to: undefined } : { id: uid(), title: '', icon: '☕', from: '', dur: 60 })
   const [toDay, setToDay] = useState(day)
-  const bad = !b.title.trim() || !b.from || (!!b.to && b.to <= b.from)
+  const bad = !b.title.trim()
   const save = (vote = false) => {
     updateTrip(trip.id, (t) => {
       // conservar los votos que haya ahora (pudieron llegar mientras se editaba)
       const cur = findBlock(t, b.id)
-      if (cur && cur.block.from !== b.from) unorder(t, b.id)
-      if (cur) t.days[cur.day].blocks = t.days[cur.day].blocks!.filter((x) => x.id !== b.id)
-      const dst = t.days[toDay]
-      dst.blocks = [...(dst.blocks ?? []), { ...b, title: b.title.trim(), to: b.to || undefined, options: cur?.block.options }].sort((x, y) => x.from.localeCompare(y.from))
-      return t
+      const next: Block = { ...b, title: b.title.trim(), from: b.from || '09:00', fixed: (b.fixed && !!b.from) || undefined, options: cur?.block.options }
+      return saveItem(t, { kind: 'block', b: next }, toDay)
     })
     if (vote) onVote(b.id)
     else onClose()
   }
   const remove = () => {
-    updateTrip(trip.id, (t) => ((t.days[day].blocks = (t.days[day].blocks ?? []).filter((x) => x.id !== b.id)), t))
+    updateTrip(trip.id, (t) => removeItem(t, b.id))
     onClose()
   }
   return (
@@ -579,23 +630,18 @@ function BlockSheet({ trip, day, block, onClose, onVote }: { trip: Trip; day: nu
           <input className={inputClass} value={b.title} onChange={(e) => setB({ ...b, title: e.target.value })} placeholder="Desayuno en el hotel, siesta…" />
         </Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Desde">
-            <input type="time" className={inputClass} value={b.from} onChange={(e) => setB({ ...b, from: e.target.value })} />
-          </Field>
-          <Field label="Hasta">
-            <input type="time" className={inputClass} value={b.to ?? ''} onChange={(e) => setB({ ...b, to: e.target.value || undefined })} />
+          <DurSelect value={b.dur} onChange={(dur) => setB({ ...b, dur })} />
+          <Field label="Día">
+            <select className={inputClass} value={toDay} onChange={(e) => setToDay(Number(e.target.value))}>
+              {trip.days.map((d, i) => (
+                <option key={d.date} value={i}>
+                  Día {i + 1} · {fmtDay(d.date)}
+                </option>
+              ))}
+            </select>
           </Field>
         </div>
-        {b.to && b.from && b.to <= b.from && <p className="text-sm text-red-700">"Hasta" tiene que ser después de "Desde".</p>}
-        <Field label="Día">
-          <select className={inputClass} value={toDay} onChange={(e) => setToDay(Number(e.target.value))}>
-            {trip.days.map((d, i) => (
-              <option key={d.date} value={i}>
-                Día {i + 1} · {fmtDay(d.date)}
-              </option>
-            ))}
-          </select>
-        </Field>
+        <FixedTime on={!!b.fixed} time={b.from} auto={block && plannedStart(trip, day, b.id)} onChange={(fixed, from) => setB({ ...b, fixed, from })} />
         <div className="flex gap-2">
           {block && (
             <Button variant="danger" onClick={remove}>
@@ -614,121 +660,78 @@ function BlockSheet({ trip, day, block, onClose, onVote }: { trip: Trip; day: nu
   )
 }
 
-type From = { name: string; lat: number; lon: number; label?: string }
-
-/** Línea punteada con la distancia desde el lugar anterior. */
-function Leg({ from, to, color }: { from?: From; to: Place; color: string }) {
-  if (!from || to.noLoc) return null
-  const d = km(from, to)
-  return (
-    <div className="ml-[13px] border-l-2 border-dashed py-1 pl-5 text-xs text-slate-500" style={{ borderColor: `${color}55` }}>
-      {from.label ? `${from.label} · ` : ''}
-      {fmtKm(d)} · {travelHint(d)}
-    </div>
-  )
-}
-
-function BlockRow({
-  b,
-  n,
-  prev,
-  color,
-  warn,
-  onOpen,
-  onUp,
-  onDown,
-}: {
-  b: Block
-  n: number
-  prev?: From
-  color: string
-  warn?: string
-  onOpen: () => void
-  onUp?: () => void
-  onDown?: () => void
-}) {
+function BlockRow({ b, p, n, prev, color, onOpen, onDur, ...grip }: RowNav & { b: Block }) {
+  const warn = p.warn
   return (
     <>
-      {b.place && <Leg from={prev} to={b.place} color={color} />}
+      <Leg from={prev} to={b.place} color={color} gap={p.gap} />
       <div className="my-1.5 flex items-center gap-3">
         <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-200 text-xs font-bold text-slate-600">{n}</div>
-        <button onClick={onOpen} className="relative flex min-w-0 flex-1 items-center gap-2 rounded-xl bg-slate-100 px-2.5 py-2 text-left text-sm active:bg-slate-200">
-          <Warn text={warn} />
-          <span className="shrink-0 text-base">{b.icon ?? '⏳'}</span>
-          <span className="min-w-0 flex-1 text-slate-700">
-            <span className="block truncate">
-              <span className="mr-1.5 font-medium text-slate-500">{range(b.from, itemDur({ kind: 'block', b }))}</span>
-              {b.title}
-            </span>
-            {b.place && b.place.name !== b.title && <span className="block truncate text-xs text-slate-500">📍 {b.place.name}</span>}
-            {b.options?.length ? (
-              <span className="block truncate text-xs text-violet-700">
-                🗳️ {b.options.length} {b.options.length === 1 ? 'plan' : 'planes'}
-                {leader(b) ? ` · va ganando ${leader(b)!.title}` : ' · sin votos'}
+        <div className="relative min-w-0 flex-1 rounded-xl bg-slate-100 px-2.5 py-2">
+          <button onClick={onOpen} className="flex w-full items-center gap-2 text-left text-sm active:opacity-70">
+            <Warn text={warn} />
+            <span className="shrink-0 text-base">{b.icon ?? '⏳'}</span>
+            <span className="min-w-0 flex-1 text-slate-700">
+              <span className="block truncate">
+                <span className="mr-1.5 font-medium text-slate-500">{span(p)}</span>
+                {b.title}
               </span>
-            ) : null}
-            {warn && <span className="block truncate text-xs text-amber-700">⚠️ {warn}</span>}
-          </span>
-          {b.options?.length ? <span className="shrink-0 rounded-full bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-700">Votar</span> : null}
-        </button>
-        <Arrows onUp={onUp} onDown={onDown} />
+              {b.place && b.place.name !== b.title && <span className="block truncate text-xs text-slate-500">📍 {b.place.name}</span>}
+              {b.options?.length ? (
+                <span className="block truncate text-xs text-violet-700">
+                  🗳️ {b.options.length} {b.options.length === 1 ? 'plan' : 'planes'}
+                  {leader(b) ? ` · va ganando ${leader(b)!.title}` : ' · sin votos'}
+                </span>
+              ) : null}
+              {warn && <span className="block truncate text-xs text-amber-700">⚠️ {warn}</span>}
+            </span>
+            {b.options?.length ? <span className="shrink-0 rounded-full bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-700">Votar</span> : null}
+          </button>
+          <DurChip p={p} onDur={onDur} />
+        </div>
+        <Handle {...grip} />
       </div>
     </>
   )
 }
 
-function StopRow({
-  s,
-  n,
-  color,
-  prev,
-  warn,
-  onOpen,
-  onUp,
-  onDown,
-}: {
-  s: Stop
-  n: number
-  color: string
-  prev?: From
-  warn?: string
-  onOpen: () => void
-  onUp?: () => void
-  onDown?: () => void
-}) {
+function StopRow({ s, p, n, color, prev, onOpen, onDur, ...grip }: RowNav & { s: Stop }) {
+  const warn = p.warn
   return (
     <>
-      <Leg from={prev} to={s.place} color={color} />
+      <Leg from={prev} to={s.place} color={color} gap={p.gap} />
       <div className="flex items-start gap-3">
         <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" style={{ background: color }}>
           {n}
         </div>
-        <button onClick={onOpen} className="relative min-w-0 flex-1 text-left active:opacity-70">
-          <Warn text={warn} />
-          <div className="pr-3 font-medium leading-snug">
-            {s.time && <span className="mr-1.5 text-accent">{range(s.time, itemDur({ kind: 'stop', s, i: 0 }))}</span>}
-            {s.event && '🎟️ '}
-            {s.place.name}
-          </div>
-          {s.event
-            ? s.place.address && <div className="truncate text-xs text-slate-500">📍 {s.place.address}</div>
-            : s.place.kind && <div className="text-xs text-slate-500 first-letter:uppercase">{s.place.kind}</div>}
-          {s.place.noLoc && <div className="text-xs text-amber-700">Sin ubicación · no cuenta en distancias</div>}
-          {s.link && (
-            <a href={s.link} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="text-xs font-semibold text-accent">
-              Boletas / info ↗
-            </a>
-          )}
-          {!s.time && s.dur ? <div className="text-xs text-slate-500">⏱️ {fmtDur(s.dur)}</div> : null}
-          {s.notes && <div className="mt-0.5 text-sm text-slate-600">📝 {s.notes}</div>}
-          {warn && <div className="mt-0.5 text-xs text-amber-700">⚠️ {warn}</div>}
-        </button>
+        <div className="relative min-w-0 flex-1">
+          <button onClick={onOpen} className="block w-full text-left active:opacity-70">
+            <Warn text={warn} />
+            <div className="pr-3 font-medium leading-snug">
+              <span className="mr-1.5 text-accent">{span(p)}</span>
+              {s.event && '🎟️ '}
+              {s.place.name}
+            </div>
+            {s.event
+              ? s.place.address && <div className="truncate text-xs text-slate-500">📍 {s.place.address}</div>
+              : s.place.kind && <div className="text-xs text-slate-500 first-letter:uppercase">{s.place.kind}</div>}
+            {s.place.noLoc && <div className="text-xs text-amber-700">Sin ubicación · no cuenta en distancias</div>}
+            {s.link && (
+              <a href={s.link} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="text-xs font-semibold text-accent">
+                Boletas / info ↗
+              </a>
+            )}
+            {s.notes && <div className="mt-0.5 text-sm text-slate-600">📝 {s.notes}</div>}
+            {warn && <div className="mt-0.5 text-xs text-amber-700">⚠️ {warn}</div>}
+          </button>
+          <DurChip p={p} onDur={onDur} />
+        </div>
         {s.place.photo && (
           <button onClick={onOpen} className="shrink-0">
             <img src={s.place.photo} alt="" loading="lazy" className="h-12 w-12 rounded-lg object-cover" onError={(e) => (e.currentTarget.style.display = 'none')} />
           </button>
         )}
-        <Arrows onUp={onUp} onDown={onDown} />
+        <Handle {...grip} />
       </div>
     </>
   )
@@ -778,7 +781,8 @@ export default function Itinerary({ trip }: { trip: Trip }) {
   const [proposing, setProposing] = useState<number | null>(null)
   const [movingDay, setMovingDay] = useState<number | null>(null)
   const openBlock = (day: number, b: Block) => (b.options?.length ? setVoting(b.id) : setBlockEdit({ day, block: b }))
-  const move = (di: number, id: string, dir: -1 | 1) => updateTrip(trip.id, (t) => (moveItem(t.days[di], id, dir), t))
+  const move = (id: string, dir: -1 | 1) => updateTrip(trip.id, (t) => moveItem(t, id, dir))
+  const { drag, start: grab } = useDrag((id, day, before) => updateTrip(trip.id, (t) => moveTo(t, id, day, before)))
 
   return (
     <div className="space-y-4">
@@ -835,8 +839,8 @@ export default function Itinerary({ trip }: { trip: Trip }) {
         const route = mapsRouteUrl(path)
         const start = dayStart(trip, di)
         const last1 = di === trip.days.length - 1
-        const items = dayItems(d)
-        const warns = dayWarnings(d)
+        const plan = dayPlan(trip, di)
+        const items = plan.items
         // lugar anterior con coordenadas (parada o franja con lugar) para medir distancias
         let last: From | undefined = start
           ? { ...start, label: di === 0 ? `🛬 desde ${start.name}` : '🛏️ desde el alojamiento' }
@@ -844,7 +848,7 @@ export default function Itinerary({ trip }: { trip: Trip }) {
             ? { ...home, label: '🏠 desde tu origen' }
             : undefined
         return (
-          <section key={d.date} className="rounded-2xl bg-panel p-4">
+          <section key={d.date} data-day={di} className={`rounded-2xl bg-panel p-4 ${drag?.day === di ? 'ring-2 ring-accent/40' : ''}`}>
             <div className="mb-3 flex items-baseline gap-2">
               <span className="rounded-md px-1.5 py-0.5 text-xs font-bold text-white" style={{ background: color }}>
                 Día {di + 1}
@@ -889,25 +893,55 @@ export default function Itinerary({ trip }: { trip: Trip }) {
               </button>
             )}
             {d.stops.length === 0 && !d.blocks?.length && <p className="mb-2 text-sm text-slate-400">Día libre. Agrega lugares o franjas de horario.</p>}
-            {items.map((x, k) => {
+            {items.length > 0 && (
+              <label className="mb-2 flex w-fit items-center gap-2 text-sm text-slate-600">
+                ⏰ {start ? 'Sales a las' : 'Empiezas a las'}
+                <input
+                  type="time"
+                  className="rounded-lg border border-line bg-white px-2 py-1 text-base font-semibold text-accent outline-none focus:border-accent"
+                  value={clock(plan.start)}
+                  min={di === 0 ? trip.arriveTime : undefined}
+                  onChange={(e) => {
+                    const v = e.target.value
+                    if (toMin(v) !== undefined) updateTrip(trip.id, (t) => ((t.days[di].start = v), t))
+                  }}
+                />
+              </label>
+            )}
+            {items.map((p, k) => {
+              const { x, id } = p
               const prev = last
-              const id = x.kind === 'stop' ? x.s.id : x.b.id
+              const held = drag?.id === id
               const nav = {
+                p,
                 n: k + 1,
                 color,
                 prev,
-                warn: warns.get(id),
-                onUp: k > 0 ? () => move(di, id, -1) : undefined,
-                onDown: k < items.length - 1 ? () => move(di, id, 1) : undefined,
+                onUp: k > 0 ? () => move(id, -1) : undefined,
+                onDown: k < items.length - 1 ? () => move(id, 1) : undefined,
+                onDur: (m: number | undefined) => updateTrip(trip.id, (t) => setItemDur(t, id, m)),
+                onGrab: (e: React.PointerEvent) => grab(e, id),
               }
+              const row = (el: React.ReactNode) => (
+                <div
+                  key={id}
+                  data-item={id}
+                  className={`relative ${held ? 'pointer-events-none z-10 rounded-xl bg-white/90 shadow-lg ring-1 ring-accent' : ''}`}
+                  style={held ? { transform: `translateY(${drag.dy}px)` } : undefined}
+                >
+                  {drag?.day === di && drag.before === id && <div className="absolute inset-x-0 -top-0.5 h-1 rounded-full bg-accent" />}
+                  {el}
+                </div>
+              )
               if (x.kind === 'block') {
                 if (x.b.place) last = x.b.place
-                return <BlockRow key={id} b={x.b} {...nav} onOpen={() => openBlock(di, x.b)} />
+                return row(<BlockRow b={x.b} {...nav} onOpen={() => openBlock(di, x.b)} />)
               }
               const { s, i } = x
               if (!s.place.noLoc) last = s.place
-              return <StopRow key={id} s={s} {...nav} onOpen={() => setEditing({ day: di, i })} />
+              return row(<StopRow s={s} {...nav} onOpen={() => setEditing({ day: di, i })} />)
             })}
+            {drag?.day === di && drag.before === null && <div className="h-1 rounded-full bg-accent" />}
             {last1 && trip.departPlace && <Leg from={last} to={trip.departPlace} color={color} />}
             {last1 && (trip.departTime || trip.departPlace) && (
               <button onClick={() => setDates(true)} className="mt-2 block text-left text-sm text-slate-600">
@@ -925,6 +959,11 @@ export default function Itinerary({ trip }: { trip: Trip }) {
                   </>
                 )}
               </button>
+            )}
+            {plan.leave && (
+              <p className={`mt-1 text-xs ${plan.leave.warn ? 'text-amber-700' : 'text-slate-500'}`}>
+                {plan.leave.warn ? `⚠️ ${plan.leave.warn}` : `Llegarías a las ${clock(plan.leave.at)}`}
+              </p>
             )}
             <div className="mt-3 flex flex-wrap gap-2">
               <Button size="sm" variant="soft" onClick={() => setAdding(di)}>

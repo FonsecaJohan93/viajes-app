@@ -2,40 +2,27 @@ import { useEffect, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import type { Block, Place, Stop, Trip } from '../types'
 import { reloadTrip, useStore } from '../lib/store'
-import { dayItems, dayStart, dayWarnings, fmtDay, fmtDur, fmtRange, fromMin, itemDur, toMin } from '../lib/trip'
-import { fmtKm, km, travelHint } from '../lib/geo'
+import { clock, dayPlan, dayStart, fmtDay, fmtDur, fmtRange, type Planned } from '../lib/trip'
+import Leg, { type From } from '../components/Leg'
 import { DAY_COLORS } from '../components/TripMap'
 
-type From = { name: string; lat: number; lon: number; label?: string }
+const span = (p: Planned) => `${clock(p.start)}–${clock(p.end)}`
 
-const range = (start?: string, dur?: number) => (start ? `${start}${dur ? `–${fromMin(toMin(start)! + dur)}` : ''}` : '')
-
-function Leg({ from, to, color }: { from?: From; to: Place; color: string }) {
-  if (!from || to.noLoc) return null
-  const d = km(from, to)
-  return (
-    <div className="ml-[13px] border-l-2 border-dashed py-1 pl-5 text-xs text-slate-500" style={{ borderColor: `${color}55` }}>
-      {from.label ? `${from.label} · ` : ''}
-      {fmtKm(d)} · {travelHint(d)}
-    </div>
-  )
-}
-
-function BlockRow({ b, n, prev, color, warn }: { b: Block; n: number; prev?: From; color: string; warn?: string }) {
+function BlockRow({ b, p, n, prev, color }: { b: Block; p: Planned; n: number; prev?: From; color: string }) {
   return (
     <div className="break-inside-avoid">
-      {b.place && <Leg from={prev} to={b.place} color={color} />}
+      <Leg from={prev} to={b.place} color={color} gap={p.gap} />
       <div className="my-1.5 flex items-center gap-3">
         <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-200 text-xs font-bold text-slate-600">{n}</div>
         <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl bg-slate-100 px-2.5 py-2 text-sm">
           <span className="shrink-0 text-base">{b.icon ?? '⏳'}</span>
           <span className="min-w-0 flex-1 text-slate-700">
             <span className="block">
-              <span className="mr-1.5 font-medium text-slate-500">{range(b.from, itemDur({ kind: 'block', b }))}</span>
+              <span className="mr-1.5 font-medium text-slate-500">{span(p)}</span>
               {b.title}
             </span>
             {b.place && b.place.name !== b.title && <span className="block text-xs text-slate-500">📍 {b.place.name}</span>}
-            {warn && <span className="block text-xs text-amber-700">⚠️ {warn}</span>}
+            {p.warn && <span className="block text-xs text-amber-700">⚠️ {p.warn}</span>}
           </span>
         </div>
       </div>
@@ -43,17 +30,17 @@ function BlockRow({ b, n, prev, color, warn }: { b: Block; n: number; prev?: Fro
   )
 }
 
-function StopRow({ s, n, color, prev, warn }: { s: Stop; n: number; color: string; prev?: From; warn?: string }) {
+function StopRow({ s, p, n, color, prev }: { s: Stop; p: Planned; n: number; color: string; prev?: From }) {
   return (
     <div className="break-inside-avoid">
-      <Leg from={prev} to={s.place} color={color} />
+      <Leg from={prev} to={s.place} color={color} gap={p.gap} />
       <div className="flex items-start gap-3 py-0.5">
         <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" style={{ background: color }}>
           {n}
         </div>
         <div className="min-w-0 flex-1">
           <div className="font-medium leading-snug">
-            {s.time && <span className="mr-1.5 text-accent">{range(s.time, itemDur({ kind: 'stop', s, i: 0 }))}</span>}
+            <span className="mr-1.5 text-accent">{span(p)}</span>
             {s.event && '🎟️ '}
             {s.place.name}
           </div>
@@ -66,9 +53,9 @@ function StopRow({ s, n, color, prev, warn }: { s: Stop; n: number; color: strin
               Boletas / info ↗
             </a>
           )}
-          {!s.time && s.dur ? <div className="text-xs text-slate-500">⏱️ {fmtDur(s.dur)}</div> : null}
+          <div className="text-xs text-slate-500">⏱️ {fmtDur(p.dur)}</div>
           {s.notes && <div className="mt-0.5 text-sm text-slate-600">📝 {s.notes}</div>}
-          {warn && <div className="mt-0.5 text-xs text-amber-700">⚠️ {warn}</div>}
+          {p.warn && <div className="mt-0.5 text-xs text-amber-700">⚠️ {p.warn}</div>}
         </div>
         {s.place.photo && <img src={s.place.photo} alt="" className="h-16 w-16 shrink-0 rounded-lg object-cover" onError={(e) => (e.currentTarget.style.display = 'none')} />}
       </div>
@@ -81,8 +68,8 @@ function Day({ trip, di, home }: { trip: Trip; di: number; home?: Place }) {
   const color = DAY_COLORS[di % DAY_COLORS.length]
   const start = dayStart(trip, di)
   const lastDay = di === trip.days.length - 1
-  const items = dayItems(d)
-  const warns = dayWarnings(d)
+  const plan = dayPlan(trip, di)
+  const items = plan.items
   let last: From | undefined = start
     ? { ...start, label: di === 0 ? `🛬 desde ${start.name}` : '🛏️ desde el alojamiento' }
     : di === 0 && home
@@ -115,10 +102,15 @@ function Day({ trip, di, home }: { trip: Trip; di: number; home?: Place }) {
         </p>
       )}
       {items.length === 0 && <p className="mb-2 text-sm text-slate-400">Día libre.</p>}
-      {items.map((x, k) => {
+      {items.length > 0 && (
+        <p className="mb-2 text-sm text-slate-600">
+          ⏰ {start ? 'Sales a las' : 'Empiezas a las'} <b>{clock(plan.start)}</b>
+        </p>
+      )}
+      {items.map((p, k) => {
+        const { x, id } = p
         const prev = last
-        const id = x.kind === 'stop' ? x.s.id : x.b.id
-        const nav = { n: k + 1, color, prev, warn: warns.get(id) }
+        const nav = { p, n: k + 1, color, prev }
         if (x.kind === 'block') {
           if (x.b.place) last = x.b.place
           return <BlockRow key={id} b={x.b} {...nav} />
@@ -127,6 +119,7 @@ function Day({ trip, di, home }: { trip: Trip; di: number; home?: Place }) {
         return <StopRow key={id} s={x.s} {...nav} />
       })}
       {lastDay && trip.departPlace && <Leg from={last} to={trip.departPlace} color={color} />}
+      {plan.leave?.warn && <p className="mt-1 text-xs text-amber-700">⚠️ {plan.leave.warn}</p>}
       {lastDay && (trip.departTime || trip.departPlace) && (
         <p className="mt-2 text-sm text-slate-600">
           🛫 Sales

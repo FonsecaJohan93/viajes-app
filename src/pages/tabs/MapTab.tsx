@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import type { Place, Trip } from '../../types'
 import { useStore } from '../../lib/store'
 import * as api from '../../lib/api'
-import { dayItems, dayPath, dayPlaces, fmtDay } from '../../lib/trip'
+import { clock, dayPath, dayPlan, dayPlaces, fmtDay } from '../../lib/trip'
 import { fmtKm, km } from '../../lib/geo'
 import TripMap, { DAY_COLORS, type Pin } from '../../components/TripMap'
 import { Button, Field, inputClass, Sheet } from '../../components/ui'
@@ -58,14 +58,14 @@ export default function MapTab({ trip }: { trip: Trip }) {
 
   const pins = useMemo(() => {
     const out: Pin[] = []
-    trip.days.forEach((d, di) => {
+    trip.days.forEach((_d, di) => {
       if (day !== 'all' && day !== di) return
       const color = DAY_COLORS[di % DAY_COLORS.length]
       // en el orden del día (franjas con lugar entre las paradas) para que la línea siga el recorrido
-      dayItems(d).forEach((x, k) => {
+      dayPlan(trip, di).items.forEach(({ x, start }, k) => {
         if (x.kind === 'stop' && !x.s.place.noLoc) out.push({ ...x.s.place, label: `Día ${di + 1} · ${k + 1}. ${x.s.place.name}`, text: String(k + 1), color, group: `d${di}` })
         else if (x.kind === 'block' && x.b.place)
-          out.push({ ...x.b.place, label: `Día ${di + 1} · ${x.b.from} ${x.b.icon ?? ''} ${x.b.title}`, text: x.b.icon ?? '⏳', color, group: `d${di}` })
+          out.push({ ...x.b.place, label: `Día ${di + 1} · ${clock(start)} ${x.b.icon ?? ''} ${x.b.title}`, text: x.b.icon ?? '⏳', color, group: `d${di}` })
       })
     })
     if (trip.base) out.push({ ...trip.base, label: `🛏️ ${trip.base.name}`, text: '🛏️', color: '#0f172a' })

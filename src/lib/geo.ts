@@ -22,15 +22,24 @@ export function fmtKm(d: number): string {
 }
 
 /**
- * Estimado gordo del tiempo: a pie hasta 1,5 km, carro en ciudad hasta 60 km,
- * carretera hasta 700 km y avión más allá. Solo orienta; Google Maps da el real.
+ * Minutos de camino para una distancia en línea recta (estimado gordo): a pie hasta 1,5 km,
+ * carro en ciudad hasta 60 km, carretera hasta 700 km y avión más allá. Redondea hacia arriba
+ * a 5 min. Es el mismo número que se muestra y el que corre los horarios del día.
  */
+export function travelMinKm(d: number): number {
+  if (d < 0.03) return 0
+  const h = d <= 1.5 ? d / 4.5 : d <= 60 ? d / 25 + 0.1 : d <= 700 ? (d * 1.3) / 60 : d / 750 + 2
+  return Math.ceil((h * 60) / 5) * 5
+}
+
+export const travelMin = (a: LatLon, b: LatLon): number => travelMinKm(km(a, b))
+
+/** El estimado de travelMinKm con su icono. Solo orienta; Google Maps da el real. */
 export function travelHint(d: number): string {
-  const t = (h: number) => (h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : `${Math.floor(h)} h${Math.round((h % 1) * 60) ? ` ${Math.round((h % 1) * 60)} min` : ''}`)
-  if (d <= 1.5) return `🚶 ~${t(d / 4.5)}`
-  if (d <= 60) return `🚗 ~${t(d / 25 + 0.1)}`
-  if (d <= 700) return `🚗 ~${t((d * 1.3) / 60)}`
-  return `✈️ ~${t(d / 750 + 2)}`
+  const m = travelMinKm(d)
+  if (!m) return 'mismo lugar'
+  const t = m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`
+  return `${d <= 1.5 ? '🚶' : d <= 700 ? '🚗' : '✈️'} ~${t}`
 }
 
 /** Abre el lugar en Google Maps (por nombre + dirección si la hay; si no, por coordenadas). */

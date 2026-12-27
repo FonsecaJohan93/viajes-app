@@ -1,5 +1,5 @@
 import type { Place } from '../types.ts'
-import { km, type LatLon } from './geo.ts'
+import { km, travelMin, type LatLon } from './geo.ts'
 
 /** Un lugar propuesto con su hora de llegada y cuánto quedarse. */
 export interface ProposedStop {
@@ -12,25 +12,16 @@ export interface ProposedStop {
   lunch?: boolean
 }
 
-/** Minutos de camino (estimado gordo, igual al de travelHint): a pie, ciudad o carretera. */
-export function travelMin(a: LatLon, b: LatLon): number {
-  const d = km(a, b)
-  if (d <= 1.2) return Math.max(5, Math.round((d / 4.5) * 60))
-  if (d <= 60) return Math.round((d / 25) * 60 + 8)
-  return Math.round(((d * 1.3) / 60) * 60 + 10)
-}
-
 /** Cuánto quedarse según el tipo de lugar. */
 export function durFor(kind = ''): number {
   const k = kind.toLowerCase()
+  if (/aeropuerto|airport|terminal|alojamiento|hotel/.test(k)) return 30
   if (/zoo|bioparque|ecoparque|parque nacional|reserva|termal|hot spring|amusement|theme|acuario|aquarium|natural/.test(k)) return 150
   if (/museo|museum|galer|gallery|jard[ií]n|garden|hacienda|finca/.test(k)) return 90
   if (/iglesia|church|catedral|cathedral|plaza|square|mirador|monument|estatua|statue|puente|bridge/.test(k)) return 45
   if (/parque|park/.test(k)) return 60
   return 75
 }
-
-const round15 = (m: number) => Math.ceil(m / 15) * 15
 
 /** Puntaje: calificación con más peso si muchos la calificaron. */
 const score = (p: Place) => (p.rating ?? 4) * Math.log10((p.ratings ?? 30) + 10)
@@ -69,22 +60,24 @@ export function proposeDay(o: {
   let cur: LatLon = o.start ?? o.center
   let t = o.from
   let lunched = false
+  // sin punto de partida, el primer lugar no suma camino (igual que dayPlan)
+  const trip = (p: LatLon) => (o.start || out.length ? travelMin(cur, p) : 0)
   const fits = (p: LatLon, at: number, dur: number) => at + dur + (o.end ? travelMin(p, o.end) : 0) <= o.until
 
   const lunch = () => {
     lunched = true
     const r = [...eats].sort((a, b) => km(cur, a) - km(cur, b))[0]
     if (!r) return
-    const at = Math.max(12 * 60, round15(t + travelMin(cur, r)))
+    const at = Math.max(12 * 60, t + trip(r))
     if (!fits(r, at, 75)) return
-    out.push({ place: r, at, dur: 75, travel: travelMin(cur, r), lunch: true })
+    out.push({ place: r, at, dur: 75, travel: trip(r), lunch: true })
     cur = r
     t = at + 75
   }
 
   while (out.filter((x) => !x.lunch).length < (o.max ?? 5)) {
     const next = [...pool].sort((a, b) => travelMin(cur, a) - travelMin(cur, b))[0]
-    const at = next ? round15(t + travelMin(cur, next)) : Infinity
+    const at = next ? t + trip(next) : Infinity
     // almuerzo: cuando ya es mediodía o la siguiente visita empezaría después de las 12
     if (!lunched && (t >= 11 * 60 + 45 || at >= 12 * 60)) {
       lunch()
@@ -95,7 +88,7 @@ export function proposeDay(o: {
     const dur = durFor(next.kind)
     if (!fits(next, at, dur)) continue
     if (!lunched && at + dur > 14 * 60) continue // se comería el almuerzo: probar otra
-    out.push({ place: next, at, dur, travel: travelMin(cur, next) })
+    out.push({ place: next, at, dur, travel: trip(next) })
     cur = next
     t = at + dur
   }
