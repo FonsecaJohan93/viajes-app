@@ -229,6 +229,29 @@ test('balances reparte por partes iguales', () => {
   assert.deepEqual(b, { a: 50, b: -50 })
 })
 
+test('balances: un gasto puede dividirse solo entre algunos', () => {
+  const g = { id: '1', desc: 'x', currency: 'COP', cat: 'comida' as const }
+  // paga a: 90 entre todos, y 40 solo entre b y c
+  const ex = [
+    { ...g, amount: 90, paidBy: 'a' },
+    { ...g, amount: 40, paidBy: 'a', split: ['b', 'c'] },
+  ]
+  assert.deepEqual(balances(ex, 'COP', ['a', 'b', 'c']), { a: 100, b: -50, c: -50 })
+  // si c se va del viaje, su parte de ese gasto no se le carga a los demás
+  assert.deepEqual(balances([ex[1]], 'COP', ['a', 'b']), { a: 40, b: -20, c: -20 })
+  const c = cleanTrip({
+    ...JSON.parse(JSON.stringify(SAMPLE_TRIPS[0])),
+    expenses: [
+      { ...ex[1], split: ['b', 'c', 'b', 3] },
+      { ...ex[0], split: [] },
+    ],
+  })!
+  assert.deepEqual(
+    c.expenses.map((e) => e.split),
+    [['b', 'c'], undefined],
+  )
+})
+
 test('los 4 viajes de prueba pasan la validación y tienen un plan por día', () => {
   assert.equal(SAMPLE_TRIPS.length, 4)
   for (const t of SAMPLE_TRIPS) {

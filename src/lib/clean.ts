@@ -109,6 +109,7 @@ function cleanExpense(v: unknown): Expense | null {
   const e = v as Record<string, unknown> | null
   const amount = num(e?.amount)
   if (!e || amount === undefined) return null
+  const split = [...new Set(arr(e.split, (x) => str(x, 40) ?? null, 50))]
   const cat = EXPENSE_CATS.includes(e.cat as never) ? (e.cat as Expense['cat']) : 'otros'
   return strip({
     id: id(e.id),
@@ -116,7 +117,8 @@ function cleanExpense(v: unknown): Expense | null {
     amount,
     currency: str(e.currency, 3)?.toUpperCase() ?? 'USD',
     cat,
-    paidBy: str(e.paidBy, 20),
+    paidBy: str(e.paidBy, 40),
+    split: split.length ? split : undefined,
     date: date(e.date)?.slice(0, 10),
     planned: e.planned === true || undefined,
   })

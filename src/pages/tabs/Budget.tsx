@@ -9,6 +9,15 @@ function ExpenseForm({ trip, initial, onClose }: { trip: Trip; initial?: Expense
   const people = useStore((s) => s.people)
   const [e, setE] = useState<Expense>(initial ?? { id: uid(), desc: '', amount: 0, currency: trip.currency, cat: 'comida', paidBy: me, planned: false })
   const [amount, setAmount] = useState(initial ? String(initial.amount) : '')
+  // quien ya no está en el viaje sigue saliendo si quedó en este gasto
+  const everyone = [...new Set([...trip.members, ...(initial?.split ?? [])])]
+  const among = e.split ?? trip.members
+  const all = !e.split
+  const toggle = (m: string) => {
+    const next = everyone.filter((x) => (x === m ? !among.includes(x) : among.includes(x)))
+    const isAll = next.length === trip.members.length && trip.members.every((x) => next.includes(x))
+    setE({ ...e, split: isAll ? undefined : next })
+  }
   const save = () => {
     const next = { ...e, amount: Number(amount) || 0, desc: e.desc.trim() || 'Gasto' }
     updateTrip(trip.id, (t) => {
@@ -66,6 +75,45 @@ function ExpenseForm({ trip, initial, onClose }: { trip: Trip; initial?: Expense
             <input type="date" className={inputClass} value={e.date ?? ''} onChange={(x) => setE({ ...e, date: x.target.value || undefined })} />
           </Field>
         </div>
+        {everyone.length > 1 && (
+          <div role="group" aria-label="Dividir entre">
+            <div className="mb-1 text-sm font-medium text-slate-700">Dividir entre</div>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                aria-pressed={all}
+                onClick={() => setE({ ...e, split: all ? [] : undefined })}
+                className={`rounded-full px-3 py-1.5 text-sm font-semibold ${all ? 'bg-accent text-white' : 'bg-panel'}`}
+              >
+                👥 Todos
+              </button>
+              {everyone.map((m) => {
+                const on = among.includes(m)
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => toggle(m)}
+                    className={`rounded-full px-3 py-1.5 text-sm ${on ? 'bg-accent-soft font-semibold text-accent ring-1 ring-accent' : 'bg-panel text-slate-500'}`}
+                  >
+                    {on ? '✓ ' : ''}
+                    {people[m] ?? m}
+                  </button>
+                )
+              })}
+            </div>
+            {among.length === 0 ? (
+              <p className="mt-1 text-xs text-red-700">Elige al menos a una persona.</p>
+            ) : (
+              <p className="mt-1 text-xs text-slate-500">
+                {Number(amount) > 0 && among.length > 1
+                  ? `${fmtMoney(Number(amount) / among.length, e.currency)} por persona (${among.length})`
+                  : 'Toca a cada persona para ponerla o quitarla.'}
+              </p>
+            )}
+          </div>
+        )}
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={!!e.planned} onChange={(x) => setE({ ...e, planned: x.target.checked })} />
           Es un estimado (aún no se ha pagado)
@@ -82,7 +130,7 @@ function ExpenseForm({ trip, initial, onClose }: { trip: Trip; initial?: Expense
               Borrar
             </Button>
           )}
-          <Button className="flex-1" onClick={save} disabled={!amount}>
+          <Button className="flex-1" onClick={save} disabled={!amount || among.length === 0}>
             Guardar
           </Button>
         </div>
@@ -152,8 +200,8 @@ export default function Budget({ trip }: { trip: Trip }) {
       {trip.members.length > 1 && (
         <Card>
           <h2 className="mb-1 font-semibold">Cuentas claras</h2>
-          <p className="mb-2 text-xs text-slate-500">Lo ya pagado en {trip.currency}, dividido por partes iguales.</p>
-          {trip.members.map((m) => (
+          <p className="mb-2 text-xs text-slate-500">Lo ya pagado en {trip.currency}, cada gasto en partes iguales entre quienes lo comparten.</p>
+          {[...trip.members, ...Object.keys(bal).filter((m) => !trip.members.includes(m) && Math.abs(bal[m]) > 0.5)].map((m) => (
             <div key={m} className="flex justify-between py-1 text-sm">
               <span>{people[m] ?? m}</span>
               <span className={`font-semibold tabular-nums ${bal[m] > 0.5 ? 'text-emerald-700' : bal[m] < -0.5 ? 'text-red-700' : 'text-slate-500'}`}>
@@ -182,6 +230,7 @@ export default function Budget({ trip }: { trip: Trip }) {
                   <span className="block truncate font-medium">{e.desc}</span>
                   <span className="block text-xs text-slate-500">
                     {e.planned ? 'Estimado' : `Pagó ${people[e.paidBy ?? ''] ?? e.paidBy ?? '—'}`}
+                    {e.split ? ` · entre ${e.split.map((m) => people[m] ?? m).join(', ')}` : ''}
                     {e.date ? ` · ${e.date}` : ''}
                   </span>
                 </span>

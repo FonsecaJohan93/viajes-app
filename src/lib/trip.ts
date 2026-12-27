@@ -84,15 +84,19 @@ export function totalsByCat(ex: Expense[], currency: string): Record<string, num
 }
 
 /**
- * Cuentas claras entre quienes viajan: lo pagado (no estimado) en una moneda
- * se reparte por partes iguales; devuelve cuánto le toca a cada uno recibir (+) o poner (−).
+ * Cuentas claras entre quienes viajan: cada gasto pagado (no estimado) en una moneda se
+ * divide por partes iguales entre los de `split` (sin definir = todos). Devuelve cuánto le
+ * toca a cada uno recibir (+) o poner (−); incluye a quien ya no está en el viaje si quedó en un gasto.
  */
 export function balances(ex: Expense[], currency: string, members: string[]): Record<string, number> {
-  const paid = ex.filter((e) => !e.planned && e.currency === currency && e.paidBy)
-  const total = paid.reduce((s, e) => s + e.amount, 0)
-  const share = members.length ? total / members.length : 0
-  const out: Record<string, number> = Object.fromEntries(members.map((m) => [m, -share]))
-  for (const e of paid) out[e.paidBy!] = (out[e.paidBy!] ?? -share) + e.amount
+  const out: Record<string, number> = Object.fromEntries(members.map((m) => [m, 0]))
+  for (const e of ex) {
+    if (e.planned || e.currency !== currency || !e.paidBy) continue
+    const among = e.split?.length ? e.split : members
+    if (!among.length) continue
+    out[e.paidBy] = (out[e.paidBy] ?? 0) + e.amount
+    for (const m of among) out[m] = (out[m] ?? 0) - e.amount / among.length
+  }
   return out
 }
 

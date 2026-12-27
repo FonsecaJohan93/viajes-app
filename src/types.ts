@@ -106,6 +106,8 @@ export interface Expense {
   cat: ExpenseCat
   /** usuario que pagó */
   paidBy?: string
+  /** entre quiénes se divide (usuarios); sin definir = todos los del viaje */
+  split?: string[]
   date?: string
   /** true = estimado (aún no se paga) */
   planned?: boolean
