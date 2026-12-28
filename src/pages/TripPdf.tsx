@@ -1,29 +1,41 @@
 import { useEffect, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
-import type { Block, Place, Stop, Trip } from '../types'
+import type { Place, Stop, Trip } from '../types'
 import { reloadTrip, useStore } from '../lib/store'
-import { clock, dayPlan, dayStart, fmtDay, fmtDur, fmtRange, type Planned } from '../lib/trip'
+import { clock, dayPlan, dayStart, eventOf, fmtDay, fmtDur, fmtRange, isPlaceless, type EventView, type Planned } from '../lib/trip'
 import Leg, { type From } from '../components/Leg'
 import { DAY_COLORS } from '../components/TripMap'
 
 const span = (p: Planned) => `${clock(p.start)}–${clock(p.end)}`
 
-function BlockRow({ b, p, n, prev, color }: { b: Block; p: Planned; n: number; prev?: From; color: string }) {
+function EventRow({ ev, p, n, prev, color }: { ev: EventView; p: Planned; n: number; prev?: From; color: string }) {
   return (
     <div className="break-inside-avoid">
-      <Leg from={prev} to={b.place} color={color} gap={p.gap} />
+      <Leg from={prev} to={ev.place} color={color} gap={p.gap} />
       <div className="my-1.5 flex items-center gap-3">
-        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-200 text-xs font-bold text-slate-600">{n}</div>
+        <div
+          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${ev.place ? 'text-white' : 'bg-slate-200 text-slate-600'}`}
+          style={ev.place && { background: color }}
+        >
+          {n}
+        </div>
         <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl bg-slate-100 px-2.5 py-2 text-sm">
-          <span className="shrink-0 text-base">{b.icon ?? '⏳'}</span>
+          {ev.icon && <span className="shrink-0 text-base">{ev.icon}</span>}
           <span className="min-w-0 flex-1 text-slate-700">
             <span className="block">
               <span className="mr-1.5 font-medium text-slate-500">{span(p)}</span>
-              {b.title}
+              {ev.title}
             </span>
-            {b.place && b.place.name !== b.title && <span className="block text-xs text-slate-500">📍 {b.place.name}</span>}
+            {ev.where && <span className="block text-xs text-slate-500">📍 {ev.where}</span>}
+            {ev.link && (
+              <a href={ev.link} target="_blank" rel="noreferrer" className="text-xs font-semibold text-accent">
+                Boletas / info ↗
+              </a>
+            )}
+            {ev.notes && <span className="block text-slate-600">📝 {ev.notes}</span>}
             {p.warn && <span className="block text-xs text-amber-700">⚠️ {p.warn}</span>}
           </span>
+          {ev.place?.photo && <img src={ev.place.photo} alt="" className="h-16 w-16 shrink-0 rounded-lg object-cover" onError={(e) => (e.currentTarget.style.display = 'none')} />}
         </div>
       </div>
     </div>
@@ -41,12 +53,9 @@ function StopRow({ s, p, n, color, prev }: { s: Stop; p: Planned; n: number; col
         <div className="min-w-0 flex-1">
           <div className="font-medium leading-snug">
             <span className="mr-1.5 text-accent">{span(p)}</span>
-            {s.event && '🎟️ '}
             {s.place.name}
           </div>
-          {s.event
-            ? s.place.address && <div className="text-xs text-slate-500">📍 {s.place.address}</div>
-            : s.place.kind && <div className="text-xs text-slate-500 first-letter:uppercase">{s.place.kind}</div>}
+          {s.place.kind && <div className="text-xs text-slate-500 first-letter:uppercase">{s.place.kind}</div>}
           {s.place.rating ? <div className="text-xs text-slate-500">⭐ {s.place.rating}</div> : null}
           {s.link && (
             <a href={s.link} target="_blank" rel="noreferrer" className="text-xs font-semibold text-accent">
@@ -111,10 +120,12 @@ function Day({ trip, di, home }: { trip: Trip; di: number; home?: Place }) {
         const { x, id } = p
         const prev = last
         const nav = { p, n: k + 1, color, prev }
-        if (x.kind === 'block') {
-          if (x.b.place) last = x.b.place
-          return <BlockRow key={id} b={x.b} {...nav} />
+        const ev = eventOf(x)
+        if (ev) {
+          if (ev.place) last = ev.place
+          return <EventRow key={id} ev={ev} {...nav} />
         }
+        if (x.kind !== 'stop') return null
         if (!x.s.place.noLoc) last = x.s.place
         return <StopRow key={id} s={x.s} {...nav} />
       })}
@@ -164,7 +175,7 @@ export default function TripPdf() {
 
   if (!trip) return loaded ? <Navigate to="/" replace /> : <p className="p-6 text-slate-500">Cargando…</p>
 
-  const stops = trip.days.reduce((s, d) => s + d.stops.length, 0)
+  const stops = trip.days.reduce((s, d) => s + d.stops.filter((x) => !isPlaceless(x)).length, 0)
 
   return (
     <div className="pdf">
@@ -228,7 +239,9 @@ export default function TripPdf() {
             <ul className="divide-y divide-line">
               {trip.ideas.map((s) => (
                 <li key={s.id} className="break-inside-avoid py-2">
-                  <div className="font-medium">{s.place.name}</div>
+                  <div className="font-medium">
+                    {s.icon} {s.place.name}
+                  </div>
                   <div className="text-xs text-slate-500">
                     {s.place.kind}
                     {s.notes ? ` · ${s.notes}` : ''}

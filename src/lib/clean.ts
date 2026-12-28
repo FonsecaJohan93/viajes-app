@@ -64,9 +64,14 @@ function cleanOption(v: unknown): VoteOption | null {
   return strip({ id: id(o.id), title, place: cleanPlace(o.place) ?? undefined, by: str(o.by, 40), votes })
 }
 
+const url = (v: unknown): string | undefined => {
+  const u = str(v, 600)
+  return u && /^https?:\/\//.test(u) ? u : undefined
+}
+
 function cleanBlock(v: unknown): Block | null {
   const b = v as Record<string, unknown> | null
-  const title = str(b?.title, 60)
+  const title = str(b?.title, 120)
   const from = hhmm(b?.from)
   if (!b || !title || !from) return null
   const options = arr(b.options, cleanOption, 20)
@@ -79,6 +84,8 @@ function cleanBlock(v: unknown): Block | null {
     dur: mins(b.dur),
     fixed: b.fixed === true || undefined,
     place: cleanPlace(b.place) ?? undefined,
+    link: url(b.link),
+    notes: str(b.notes, 1000),
     options: options.length ? options : undefined,
   })
 }
@@ -87,7 +94,6 @@ function cleanStop(v: unknown): Stop | null {
   const s = v as Record<string, unknown> | null
   const place = cleanPlace(s?.place)
   if (!s || !place) return null
-  const link = str(s.link, 600)
   return strip({
     id: id(s.id),
     place,
@@ -96,7 +102,8 @@ function cleanStop(v: unknown): Stop | null {
     dur: mins(s.dur),
     fixed: s.fixed === true || undefined,
     event: s.event === true || undefined,
-    link: link && /^https?:\/\//.test(link) ? link : undefined,
+    icon: str(s.icon, 8),
+    link: url(s.link),
     notes: str(s.notes, 1000),
     done: s.done === true || undefined,
   })

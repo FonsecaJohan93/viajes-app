@@ -28,8 +28,10 @@ export interface Stop {
   end?: string
   /** Duración en minutos */
   dur?: number
-  /** Es un evento (concierto, partido, desfile…): place.name es el nombre del evento */
+  /** Es un evento (desayuno, descanso, concierto…): place.name es el nombre del evento */
   event?: boolean
+  /** Icono elegido para el evento */
+  icon?: string
   /** Enlace del evento (boletas, información) */
   link?: string
   notes?: string
@@ -47,7 +49,7 @@ export interface VoteOption {
   votes: string[]
 }
 
-/** Franja de tiempo sin lugar: desayuno, descanso, parchar… Puede tener una votación de planes. */
+/** Evento con votación de planes (y las franjas de horario viejas). En la interfaz es lo mismo que una parada con `event`. */
 export interface Block {
   id: string
   title: string
@@ -60,6 +62,8 @@ export interface Block {
   fixed?: boolean
   /** lugar opcional (restaurante del desayuno…): cuenta en distancias y en el mapa */
   place?: Place
+  link?: string
+  notes?: string
   options?: VoteOption[]
 }
 
@@ -73,6 +77,26 @@ export const BLOCK_PRESETS: { icon: string; title: string }[] = [
   { icon: '🧳', title: 'Empacar' },
   { icon: '⏳', title: 'Libre' },
   { icon: '🗳️', title: 'Por decidir' },
+]
+
+/** Iconos para elegir en un evento. */
+export const EVENT_ICONS: { icon: string; label: string }[] = [
+  { icon: '🍽️', label: 'Comer' },
+  { icon: '☕', label: 'Desayuno o café' },
+  { icon: '🍻', label: 'Tomar algo' },
+  { icon: '🌙', label: 'Noche' },
+  { icon: '😴', label: 'Descansar' },
+  { icon: '🛋️', label: 'Parchar' },
+  { icon: '🏊', label: 'Piscina o playa' },
+  { icon: '🥾', label: 'Caminar' },
+  { icon: '🎵', label: 'Música o fiesta' },
+  { icon: '🎭', label: 'Función o show' },
+  { icon: '⚽', label: 'Deporte' },
+  { icon: '🛍️', label: 'Compras' },
+  { icon: '🚗', label: 'Traslado' },
+  { icon: '🧳', label: 'Maletas' },
+  { icon: '⏳', label: 'Tiempo libre' },
+  { icon: '🗳️', label: 'Por decidir' },
 ]
 
 export interface Day {

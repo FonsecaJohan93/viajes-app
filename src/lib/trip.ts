@@ -1,4 +1,4 @@
-import type { Block, Day, Expense, Place, Stop, Trip } from '../types.ts'
+import { BLOCK_PRESETS, type Block, type Day, type Expense, type Place, type Stop, type Trip, type VoteOption } from '../types.ts'
 import { travelMin } from './geo.ts'
 import { durFor } from './propose.ts'
 
@@ -21,12 +21,12 @@ export function datesBetween(start: string, end: string): string[] {
 
 /** Ajusta los días a las fechas nuevas conservando el orden: el Día 1 sigue siendo el Día 1
  *  (con sus lugares y franjas) aunque cambie la fecha. Si quedan menos días, los lugares de
- *  los días que sobran pasan a "ideas". */
+ *  los días que sobran pasan a "ideas" (menos los eventos de rutina: ver isRoutine). */
 export function syncDays(trip: Pick<Trip, 'start' | 'end' | 'days' | 'ideas'>): { days: Day[]; ideas: Trip['ideas'] } {
   const want = datesBetween(trip.start, trip.end)
   const old = [...trip.days].sort((a, b) => a.date.localeCompare(b.date))
   const days = want.map((date, i) => (old[i] ? { ...old[i], date } : { date, stops: [] }))
-  const lost = old.slice(want.length).flatMap((d) => d.stops)
+  const lost = old.slice(want.length).flatMap((d) => d.stops).filter((s) => !isRoutine(s))
   return { days, ideas: [...trip.ideas, ...lost] }
 }
 
@@ -118,6 +118,41 @@ export function linkGuest(t: Trip, id: string, member: string): Trip {
 }
 
 export type DayItem = { kind: 'stop'; s: Stop; i: number } | { kind: 'block'; b: Block }
+
+/** Lo que se muestra de un evento, sea parada (`event`) o franja; undefined si es un lugar. */
+export interface EventView {
+  title: string
+  icon?: string
+  /** dónde es, si se dijo */
+  where?: string
+  /** para las distancias */
+  place?: Place
+  link?: string
+  notes?: string
+  options?: VoteOption[]
+}
+
+export function eventOf(x: DayItem): EventView | undefined {
+  if (x.kind === 'stop' && !x.s.event) return undefined
+  const { icon, link, notes } = x.kind === 'stop' ? x.s : x.b
+  const p = x.kind === 'stop' ? x.s.place : x.b.place
+  const title = x.kind === 'stop' ? x.s.place.name : x.b.title
+  return {
+    title,
+    icon,
+    link,
+    notes,
+    where: p && (p.name !== title ? p.name : p.address),
+    place: p && !p.noLoc ? p : undefined,
+    options: x.kind === 'block' && x.b.options?.length ? x.b.options : undefined,
+  }
+}
+
+/** Evento sin sitio: no tiene foto ni sale en el mapa. */
+export const isPlaceless = (s: Stop) => !!s.event && !!s.place.noLoc
+
+/** Desayuno, descanso… tal cual la sugerencia, sin sitio ni datos: si su día desaparece no vale la pena guardarlo en Ideas. */
+export const isRoutine = (s: Stop) => isPlaceless(s) && !s.notes && !s.link && BLOCK_PRESETS.some((p) => p.title === s.place.name)
 
 /** Orden por hora: cada franja va antes del primer lugar con hora igual o posterior; las demás al final. */
 function byTime(d: Day): DayItem[] {

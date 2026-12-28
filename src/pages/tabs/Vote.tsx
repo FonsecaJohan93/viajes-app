@@ -25,12 +25,12 @@ function editBlock(id: string, f: (b: Block) => void) {
 }
 
 /** Plan que va ganando (más votos; empate = el que se propuso primero). */
-export function leader(b: Block): VoteOption | undefined {
-  const top = Math.max(0, ...(b.options ?? []).map((o) => o.votes.length))
-  return top > 0 ? b.options!.find((o) => o.votes.length === top) : undefined
+export function leader(options: VoteOption[] = []): VoteOption | undefined {
+  const top = Math.max(0, ...options.map((o) => o.votes.length))
+  return top > 0 ? options.find((o) => o.votes.length === top) : undefined
 }
 
-/** Votación de planes para una franja: cada uno propone y vota (se puede votar por varios). */
+/** Votación de planes para un evento: cada uno propone y vota (se puede votar por varios). */
 export function VoteSheet({ trip, blockId, onEdit, onClose }: { trip: Trip; blockId: string; onEdit: () => void; onClose: () => void }) {
   const me = useStore((s) => s.session!.username)
   const people = useStore((s) => s.people)
@@ -47,7 +47,7 @@ export function VoteSheet({ trip, blockId, onEdit, onClose }: { trip: Trip; bloc
   if (!hit) return null
   const { day, block } = hit
   const options = [...(block.options ?? [])].sort((a, b) => b.votes.length - a.votes.length)
-  const lead = leader(block)
+  const lead = leader(block.options)
   const when = dayPlan(trip, day).items.find((p) => p.id === blockId)!
   const name = (u: string) => (u === me ? 'tú' : (people[u] ?? u))
   const pending = trip.members.filter((m) => !(block.options ?? []).some((o) => o.votes.includes(m)))
@@ -86,8 +86,8 @@ export function VoteSheet({ trip, blockId, onEdit, onClose }: { trip: Trip; bloc
 
   const decide = (o: VoteOption) => {
     const msg = o.place
-      ? `¿Definir "${o.title}"? La franja queda en ese lugar (cuenta en distancias y mapa) y la votación se cierra.`
-      : `¿Definir "${o.title}"? La franja queda con ese plan y la votación se cierra.`
+      ? `¿Definir "${o.title}"? El evento queda en ese lugar (cuenta en distancias y mapa) y la votación se cierra.`
+      : `¿Definir "${o.title}"? El evento queda con ese plan y la votación se cierra.`
     if (!confirm(msg)) return
     updateTrip(trip.id, (t) => {
       const h = findBlock(t, blockId)
@@ -114,7 +114,7 @@ export function VoteSheet({ trip, blockId, onEdit, onClose }: { trip: Trip; bloc
             </div>
           </div>
           <button className="text-sm font-semibold text-accent" onClick={onEdit}>
-            Editar franja
+            Editar
           </button>
         </div>
 

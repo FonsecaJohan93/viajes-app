@@ -8,6 +8,8 @@ import {
   dayPath,
   dayPlaces,
   dayPlan,
+  eventOf,
+  findItem,
   itemId,
   linkGuest,
   payers,
@@ -312,4 +314,36 @@ test('moveDay intercambia o junta días sin cambiar las fechas', () => {
   )
   assert.equal(m.days[1].title, 'Uno')
   assert.deepEqual(m.days[1].order, ['b', 'a', 'k'])
+})
+
+test('evento: conserva icono al limpiar, y al ponerlo a votación queda en el mismo puesto', () => {
+  const P = (name: string) => ({ name, lat: 1, lon: 1 })
+  const t = {
+    ...SAMPLE_TRIPS[0],
+    start: '2027-01-01',
+    end: '2027-01-01',
+    ideas: [],
+    days: [{ date: '2027-01-01', stops: [{ id: 'a', place: P('A') }, { id: 'e', place: { ...P('Siesta'), noLoc: true }, event: true, icon: '😴', dur: 60 }, { id: 'c', place: P('C') }] }],
+  }
+  const c = cleanTrip(t) as Trip
+  assert.equal(c.days[0].stops[1].icon, '😴')
+  saveItem(c, { kind: 'block', b: { id: 'e', title: 'Siesta', icon: '😴', from: '09:00', dur: 60, notes: 'n', link: 'https://x.co' } }, 0)
+  assert.deepEqual(dayItems(c.days[0]).map(itemId), ['a', 'e', 'c'])
+  assert.equal(c.days[0].stops.length, 2)
+  const ev = eventOf(findItem(cleanTrip(c) as Trip, 'e')!.x)!
+  assert.deepEqual([ev.title, ev.icon, ev.notes, ev.link], ['Siesta', '😴', 'n', 'https://x.co'])
+})
+
+test('syncDays: de los días que salen, un desayuno sin datos no va a Ideas; un evento propio sí', () => {
+  const ev = (id: string, name: string, notes?: string) => ({ id, event: true, notes, place: { name, lat: 1, lon: 1, noLoc: true } })
+  const r = syncDays({
+    start: '2027-01-01',
+    end: '2027-01-01',
+    ideas: [],
+    days: [
+      { date: '2027-01-01', stops: [] },
+      { date: '2027-01-02', stops: [ev('x', 'Desayuno'), ev('y', 'Concierto'), ev('z', 'Cena', 'donde Juan')] },
+    ],
+  })
+  assert.deepEqual(r.ideas.map((s) => s.id), ['y', 'z'])
 })

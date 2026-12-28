@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Place, Trip } from '../../types'
 import * as api from '../../lib/api'
 import { updateTrip } from '../../lib/store'
-import { clock, dayPath, dayPlan, dayStart, fmtDay, fmtDur, fromMin, putItem, removeItem, toMin, uid } from '../../lib/trip'
+import { clock, dayPath, dayPlan, dayStart, fmtDay, fmtDur, fromMin, isRoutine, putItem, removeItem, toMin, uid } from '../../lib/trip'
 import { proposeDay, type ProposedStop } from '../../lib/propose'
 import LocationPicker from '../../components/LocationPicker'
 import { Button, ErrorBox, Field, inputClass, Sheet } from '../../components/ui'
@@ -15,7 +15,9 @@ export default function ProposeSheet({ trip, day, onClose }: { trip: Trip; day: 
   const [where, setWhere] = useState<Place | undefined>(trip.destination)
   const [from, setFrom] = useState(day === 0 && trip.arriveTime ? fromMin(toMin(trip.arriveTime)! + 60) : '08:30')
   const [until, setUntil] = useState(leave ? fromMin(leave) : '19:00')
-  const [replace, setReplace] = useState(d.stops.length > 0)
+  // lo que vale la pena guardar en Ideas (un desayuno sin datos no)
+  const own = d.stops.filter((s) => !isRoutine(s)).length
+  const [replace, setReplace] = useState(own > 0)
   const [data, setData] = useState<{ places: Place[]; eats: Place[]; google: boolean } | null>(null)
   const [skipExtra, setSkipExtra] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState(false)
@@ -68,7 +70,7 @@ export default function ProposeSheet({ trip, day, onClose }: { trip: Trip; day: 
     updateTrip(trip.id, (t) => {
       if (!append) {
         // las franjas con votación se quedan (van después de la propuesta)
-        for (const s of [...t.days[day].stops]) putItem(t, { kind: 'stop', s, i: 0 }, -1)
+        for (const s of [...t.days[day].stops]) isRoutine(s) ? removeItem(t, s.id) : putItem(t, { kind: 'stop', s, i: 0 }, -1)
         for (const b of [...(t.days[day].blocks ?? [])]) if (!b.options?.length) removeItem(t, b.id)
         t.days[day].start = from || undefined
       }
@@ -100,10 +102,10 @@ export default function ProposeSheet({ trip, day, onClose }: { trip: Trip; day: 
             <input type="time" className={inputClass} value={until} onChange={(e) => setUntil(e.target.value)} />
           </Field>
         </div>
-        {d.stops.length > 0 && (
+        {own > 0 && (
           <label className="flex items-center gap-2 text-sm text-slate-700">
             <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
-            Mandar a Ideas lo que ya hay este día ({d.stops.length})
+            Mandar a Ideas lo que ya hay este día ({own})
           </label>
         )}
 

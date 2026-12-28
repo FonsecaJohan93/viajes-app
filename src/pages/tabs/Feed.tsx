@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Stop, Trip } from '../../types'
 import * as api from '../../lib/api'
 import { updateTrip } from '../../lib/store'
-import { clock, dayPlan, fmtDay } from '../../lib/trip'
+import { clock, dayPlan, eventOf, fmtDay, isPlaceless } from '../../lib/trip'
 import { fmtKm, km, mapsPlaceUrl } from '../../lib/geo'
 import { DAY_COLORS } from '../../components/TripMap'
 import { Button, Empty } from '../../components/ui'
@@ -95,7 +95,9 @@ export default function Feed({ trip }: { trip: Trip }) {
   const [editing, setEditing] = useState<Loc | null>(null)
   const [progress, setProgress] = useState<string | null>(null)
   const missing = photoTargets(trip).length
-  const total = trip.days.reduce((n, d) => n + d.stops.length, 0) + trip.ideas.length
+  // los eventos sin sitio van como chips, no como publicación
+  const posts = (d: Trip['days'][number]) => d.stops.filter((s) => !isPlaceless(s)).length
+  const total = trip.days.reduce((n, d) => n + posts(d), 0) + trip.ideas.length
 
   const getAll = async () => {
     const r = await fetchPhotos(trip, (i, n) => setProgress(`Buscando fotos… ${i + 1} de ${n}`))
@@ -149,9 +151,10 @@ export default function Feed({ trip }: { trip: Trip }) {
 
       {trip.days.map((d, di) => {
         if (filter !== 'all' && filter !== di) return null
-        if (!d.stops.length && filter === 'all') return null
+        if (!posts(d) && filter === 'all') return null
         const color = DAY_COLORS[di % DAY_COLORS.length]
         const plan = dayPlan(trip, di).items
+        const chips = plan.filter(({ x }) => x.kind === 'block' || isPlaceless(x.s))
         return (
           <section key={d.date} className="space-y-4">
             <h2 className="flex items-baseline gap-2 px-1">
@@ -161,26 +164,27 @@ export default function Feed({ trip }: { trip: Trip }) {
               <span className="text-sm font-semibold first-letter:uppercase">{fmtDay(d.date)}</span>
               {d.title && <span className="truncate text-sm text-slate-500">· {d.title}</span>}
             </h2>
-            {!!d.blocks?.length && (
+            {chips.length > 0 && (
               <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
-                {plan.map(({ x, id, start, end }) =>
-                  x.kind === 'block' ? (
+                {chips.map(({ x, id, start, end }) => {
+                  const ev = eventOf(x)!
+                  return (
                     <span key={id} className="shrink-0 rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">
-                      {x.b.icon} {clock(start)}–{clock(end)} {x.b.title}
-                      {x.b.place && x.b.place.name !== x.b.title ? ` · 📍 ${x.b.place.name}` : ''}
+                      {ev.icon} {clock(start)}–{clock(end)} {ev.title}
+                      {ev.where ? ` · 📍 ${ev.where}` : ''}
                     </span>
-                  ) : null,
-                )}
+                  )
+                })}
               </div>
             )}
-            {d.stops.length === 0 && <Empty icon="🗓️">Este día todavía no tiene lugares.</Empty>}
+            {posts(d) === 0 && <Empty icon="🗓️">Este día todavía no tiene lugares.</Empty>}
             {plan.map(({ x, start, end }, k, all) => {
-              if (x.kind !== 'stop') return null
+              if (x.kind !== 'stop' || isPlaceless(x.s)) return null
               const { s, i } = x
               const prev = all
                 .slice(0, k)
                 .reverse()
-                .find((y) => y.x.kind === 'stop')?.x
+                .find((y) => y.x.kind === 'stop' && !isPlaceless(y.x.s))?.x
               return (
                 <Post
                   tripId={trip.id}
@@ -188,7 +192,7 @@ export default function Feed({ trip }: { trip: Trip }) {
                   s={s}
                   n={k + 1}
                   color={color}
-                  sub={[`${clock(start)}–${clock(end)}`, s.event ? `🎟️ ${s.place.address ?? 'Evento'}` : s.place.kind].filter(Boolean).join(' · ')}
+                  sub={[`${clock(start)}–${clock(end)}`, s.event ? `${s.icon ?? ''} ${s.place.address ?? 'Evento'}`.trim() : s.place.kind].filter(Boolean).join(' · ')}
                   prev={prev?.kind === 'stop' ? prev.s : undefined}
                   onEdit={() => setEditing({ day: di, i })}
                 />
