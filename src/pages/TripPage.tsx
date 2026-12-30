@@ -15,10 +15,10 @@ import Group from './tabs/Group'
 
 const TABS = [
   ['itinerario', '🗓️ Itinerario'],
+  ['gastos', '💰 Gastos'],
   ['fotos', '📸 Bio'],
   ['mapa', '🗺️ Mapa'],
   ['explorar', '✨ Explorar'],
-  ['gastos', '💰 Gastos'],
   ['reservas', '🎫 Reservas'],
   ['lista', '✅ Lista'],
   ['grupo', '👥 Grupo'],
