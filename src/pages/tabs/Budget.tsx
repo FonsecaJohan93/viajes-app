@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { CAT_LABEL, EXPENSE_CATS, type Expense, type Guest, type Trip } from '../../types'
 import { updateTrip, useStore } from '../../lib/store'
-import { balances, fmtMoney, inExpenses, linkGuest, payers, totalsByCat, totalsByCurrency, uid } from '../../lib/trip'
+import { balances, expensesByDay, fmtDay, fmtMoney, inExpenses, iso, linkGuest, payers, totalsByCat, totalsByCurrency, uid } from '../../lib/trip'
 import { Button, Card, Empty, Field, inputClass, Sheet } from '../../components/ui'
 
 /** Nombre de un miembro o de una persona agregada a mano. */
@@ -112,7 +112,15 @@ function ExpenseForm({ trip, initial, onClose }: { trip: Trip; initial?: Expense
   const nameOf = useNames(trip)
   const pals = payers(trip)
   const [adding, setAdding] = useState(false)
-  const [e, setE] = useState<Expense>(initial ?? { id: uid(), desc: '', amount: 0, currency: trip.currency, cat: 'comida', paidBy: me, planned: false })
+  const today = iso(new Date())
+  const [e, setE] = useState<Expense>(
+    initial ?? { id: uid(), desc: '', amount: 0, currency: trip.currency, cat: 'comida', paidBy: me, planned: false, date: today },
+  )
+  // lo nuevo empieza con la fecha de hoy, salvo los estimados (aún no se sabe qué día serán)
+  const setPlanned = (planned: boolean) => {
+    const date = initial ? e.date : planned && e.date === today ? undefined : !planned && !e.date ? today : e.date
+    setE({ ...e, planned, date })
+  }
   const [amount, setAmount] = useState(initial ? String(initial.amount) : '')
   // quien ya no está en el viaje sigue saliendo si quedó en este gasto
   const everyone = [...new Set([...pals, ...(initial?.split ?? [])])]
@@ -224,7 +232,7 @@ function ExpenseForm({ trip, initial, onClose }: { trip: Trip; initial?: Expense
           )}
         </div>
         <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={!!e.planned} onChange={(x) => setE({ ...e, planned: x.target.checked })} />
+          <input type="checkbox" checked={!!e.planned} onChange={(x) => setPlanned(x.target.checked)} />
           Es un estimado (aún no se ha pagado)
         </label>
         <div className="flex gap-2">
@@ -261,7 +269,8 @@ export default function Budget({ trip }: { trip: Trip }) {
   const cats = totalsByCat(trip.expenses, trip.currency)
   const maxCat = Math.max(1, ...Object.values(cats))
   const bal = balances(trip.expenses, trip.currency, pals)
-  const list = [...trip.expenses].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''))
+  const groups = expensesByDay(trip.expenses)
+  const today = iso(new Date())
 
   return (
     <div className="space-y-4">
@@ -341,27 +350,45 @@ export default function Budget({ trip }: { trip: Trip }) {
           + Gasto
         </Button>
       </div>
-      {list.length === 0 ? (
+      {groups.length === 0 ? (
         <Empty icon="💸">Anota lo que vas gastando o lo que piensas gastar (estimados).</Empty>
       ) : (
-        <ul className="divide-y divide-line overflow-hidden rounded-2xl bg-panel">
-          {list.map((e) => (
-            <li key={e.id}>
-              <button className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-slate-50" onClick={() => setForm(e)}>
-                <span className="text-lg">{CAT_LABEL[e.cat].split(' ')[0]}</span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">{e.desc}</span>
-                  <span className="block text-xs text-slate-500">
-                    {e.planned ? 'Estimado' : `Pagó ${e.paidBy ? nameOf(e.paidBy) : '—'}`}
-                    {e.split ? ` · entre ${e.split.map(nameOf).join(', ')}` : ''}
-                    {e.date ? ` · ${e.date}` : ''}
+        <div className="space-y-4">
+          {groups.map(({ date, items }) => {
+            const n = trip.days.findIndex((d) => d.date === date)
+            return (
+              <section key={date ?? 'sin-fecha'}>
+                <div className="mb-1.5 flex items-baseline gap-3 px-1 text-sm">
+                  <h3 className="flex-1 font-semibold">
+                    {date ? `${n >= 0 ? `Día ${n + 1} · ` : ''}${fmtDay(date)}${date === today ? ' · hoy' : ''}` : 'Sin fecha'}
+                  </h3>
+                  <span className="text-right tabular-nums text-slate-600">
+                    {Object.entries(totalsByCurrency(items))
+                      .map(([c, t]) => fmtMoney(t.paid + t.planned, c))
+                      .join(' + ')}
                   </span>
-                </span>
-                <span className={`tabular-nums font-semibold ${e.planned ? 'text-slate-400' : ''}`}>{fmtMoney(e.amount, e.currency)}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
+                </div>
+                <ul className="divide-y divide-line overflow-hidden rounded-2xl bg-panel">
+                  {items.map((e) => (
+                    <li key={e.id}>
+                      <button className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-slate-50" onClick={() => setForm(e)}>
+                        <span className="text-lg">{CAT_LABEL[e.cat].split(' ')[0]}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate font-medium">{e.desc}</span>
+                          <span className="block text-xs text-slate-500">
+                            {e.planned ? 'Estimado' : `Pagó ${e.paidBy ? nameOf(e.paidBy) : '—'}`}
+                            {e.split ? ` · entre ${e.split.map(nameOf).join(', ')}` : ''}
+                          </span>
+                        </span>
+                        <span className={`tabular-nums font-semibold ${e.planned ? 'text-slate-400' : ''}`}>{fmtMoney(e.amount, e.currency)}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )
+          })}
+        </div>
       )}
       {guest && <GuestSheet trip={trip} guest={guest} onClose={() => setGuest(null)} />}
       {form && <ExpenseForm trip={trip} initial={form === 'new' ? undefined : form} onClose={() => setForm(null)} />}

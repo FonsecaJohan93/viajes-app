@@ -9,6 +9,7 @@ import {
   dayPlaces,
   dayPlan,
   eventOf,
+  expensesByDay,
   findItem,
   itemId,
   linkGuest,
@@ -346,4 +347,14 @@ test('syncDays: de los días que salen, un desayuno sin datos no va a Ideas; un 
     ],
   })
   assert.deepEqual(r.ideas.map((s) => s.id), ['y', 'z'])
+})
+
+test('expensesByDay: agrupa por fecha, lo más reciente primero y sin fecha al final', () => {
+  const e = (id: string, date?: string) => ({ id, desc: id, amount: 1, currency: 'COP', cat: 'otros' as const, date })
+  const g = expensesByDay([e('a', '2026-12-28'), e('b'), e('c', '2026-12-29'), e('d', '2026-12-28')])
+  assert.deepEqual(
+    g.map((x) => [x.date, x.items.map((i) => i.id)]),
+    [['2026-12-29', ['c']], ['2026-12-28', ['a', 'd']], [undefined, ['b']]],
+  )
+  assert.deepEqual(expensesByDay([]), [])
 })

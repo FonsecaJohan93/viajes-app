@@ -77,6 +77,16 @@ export function totalsByCurrency(ex: Expense[]): Record<string, { paid: number; 
   return out
 }
 
+/** Gastos agrupados por fecha: el día más reciente primero y los que no tienen fecha al final. */
+export function expensesByDay(ex: Expense[]): { date?: string; items: Expense[] }[] {
+  const groups = new Map<string, Expense[]>()
+  for (const e of ex) {
+    const k = e.date ?? ''
+    groups.set(k, [...(groups.get(k) ?? []), e])
+  }
+  return [...groups].sort(([a], [b]) => b.localeCompare(a)).map(([date, items]) => ({ date: date || undefined, items }))
+}
+
 export function totalsByCat(ex: Expense[], currency: string): Record<string, number> {
   const out: Record<string, number> = {}
   for (const e of ex) if (e.currency === currency) out[e.cat] = (out[e.cat] ?? 0) + e.amount
