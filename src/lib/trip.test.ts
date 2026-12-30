@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   balances,
+  closeTrip,
   coordsFromText,
   clock,
   dayItems,
@@ -20,6 +21,8 @@ import {
   putItem,
   saveItem,
   setDur,
+  settle,
+  settlement,
   datesBetween,
   nameFromMapsUrl,
   syncDays,
@@ -273,6 +276,50 @@ test('personas a mano: cuentan en los gastos y se unen a un miembro cuando entra
   assert.deepEqual(balances(t.expenses, 'COP', payers(t)), { a: 30, b: -30 })
   const c = cleanTrip({ ...JSON.parse(JSON.stringify(SAMPLE_TRIPS[0])), guests: [{ id: 'g:1', name: 'Tía' }, { id: 'a', name: 'Falso' }, { id: 'g:2' }] })!
   assert.deepEqual(c.guests, [{ id: 'g:1', name: 'Tía' }])
+})
+
+test('settle: pocos pagos, primero los que se cancelan exacto y sin que sobre nada', () => {
+  assert.deepEqual(settle({ a: 70, b: 30, c: -70, d: -30 }, 'COP'), [
+    { from: 'c', to: 'a', amount: 70 },
+    { from: 'd', to: 'b', amount: 30 },
+  ])
+  assert.deepEqual(settle({ a: 0, b: 1e-12 }, 'USD'), [])
+  for (const [cur, total] of [['COP', 67], ['USD', 66.67]] as const) {
+    const p = settle({ a: 200 / 3, b: -100 / 3, c: -100 / 3 }, cur)
+    assert.equal(p.length, 2)
+    assert.ok(Math.abs(p.reduce((s, x) => s + x.amount, 0) - total) < 1e-9)
+  }
+})
+
+test('cerrar el paseo: propuesta por moneda, y quien se une después no cambia las cuentas', () => {
+  const g = { id: '1', desc: 'x', currency: 'COP', cat: 'comida' as const, amount: 60 }
+  const t = mkTrip([], {
+    currency: 'COP',
+    members: ['a', 'b'],
+    guests: [{ id: 'g:1', name: 'Tía' }],
+    expenses: [
+      { ...g, currency: 'USD', amount: 10, paidBy: 'b', split: ['a', 'b'] },
+      { ...g, paidBy: 'a' },
+      { ...g, amount: 999, paidBy: 'a', planned: true },
+    ],
+  })
+  closeTrip(t, 'a', '2027-01-05')
+  closeTrip(t, 'b', '2027-01-06')
+  assert.deepEqual(t.closed, { at: '2027-01-05', by: 'a', who: ['a', 'b', 'g:1'] })
+  t.members.push('c')
+  assert.deepEqual(settlement(t), [
+    {
+      currency: 'COP',
+      transfers: [
+        { from: 'b', to: 'a', amount: 20 },
+        { from: 'g:1', to: 'a', amount: 20 },
+      ],
+    },
+    { currency: 'USD', transfers: [{ from: 'a', to: 'b', amount: 5 }] },
+  ])
+  const base = JSON.parse(JSON.stringify(SAMPLE_TRIPS[0]))
+  assert.deepEqual(cleanTrip({ ...base, closed: t.closed })!.closed, t.closed)
+  assert.equal('closed' in cleanTrip({ ...base, closed: { at: 'x', who: [] } })!, false)
 })
 
 test('los 4 viajes de prueba pasan la validación y tienen un plan por día', () => {

@@ -3,6 +3,7 @@ import {
   RES_TYPES,
   type Block,
   type CheckItem,
+  type Closing,
   type VoteOption,
   type Day,
   type Expense,
@@ -151,6 +152,13 @@ function cleanGuest(v: unknown): Guest | null {
   return name && gid?.startsWith('g:') ? { id: gid, name } : null
 }
 
+function cleanClosing(v: unknown): Closing | undefined {
+  const c = v as Record<string, unknown> | null
+  const at = date(c?.at)?.slice(0, 10)
+  const who = [...new Set(arr(c?.who, (x) => str(x, 40) ?? null))]
+  return c && at && who.length ? strip({ at, by: str(c.by, 40), who }) : undefined
+}
+
 function cleanRes(v: unknown): Reservation | null {
   const r = v as Record<string, unknown> | null
   const title = str(r?.title, 120)
@@ -199,6 +207,7 @@ export function cleanTrip(v: unknown): TripDraft | null {
     ideas: arr(t.ideas, cleanStop, 200),
     expenses: arr(t.expenses, cleanExpense, 1000),
     guests: arr(t.guests, cleanGuest, 30),
+    closed: cleanClosing(t.closed),
     reservations: arr(t.reservations, cleanRes, 200),
     checklist: arr(t.checklist, cleanCheck, 300),
   })

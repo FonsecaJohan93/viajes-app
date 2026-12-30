@@ -58,9 +58,12 @@ export function tripStatus(t: Pick<Trip, 'start' | 'end'>, today = new Date()): 
   return 'en-curso'
 }
 
+/** Decimales que se usan en cada moneda. */
+const decimals = (currency: string) => (['COP', 'CLP'].includes(currency) ? 0 : 2)
+
 export function fmtMoney(n: number, currency: string): string {
   try {
-    return new Intl.NumberFormat('es-CO', { style: 'currency', currency, maximumFractionDigits: ['COP', 'CLP'].includes(currency) ? 0 : 2 }).format(n)
+    return new Intl.NumberFormat('es-CO', { style: 'currency', currency, maximumFractionDigits: decimals(currency) }).format(n)
   } catch {
     return `${n.toLocaleString('es-CO')} ${currency}`
   }
@@ -123,8 +126,59 @@ export function linkGuest(t: Trip, id: string, member: string): Trip {
     if (e.paidBy === id) e.paidBy = member
     if (e.split) e.split = [...new Set(e.split.map((x) => (x === id ? member : x)))]
   }
+  if (t.closed) t.closed.who = [...new Set(t.closed.who.map((x) => (x === id ? member : x)))]
   t.guests = t.guests.filter((g) => g.id !== id)
   return t
+}
+
+export interface Transfer {
+  from: string
+  to: string
+  amount: number
+}
+
+/**
+ * Quién le paga a quién para quedar a paz y salvo, con pocos pagos: primero las parejas que
+ * se cancelan exacto y luego quien más debe a quien más le deben. Se redondea a lo que se
+ * puede pagar en la moneda (pesos enteros, centavos) sin que sobre ni falte nada.
+ */
+export function settle(bal: Record<string, number>, currency: string): Transfer[] {
+  const unit = 10 ** decimals(currency)
+  const xs = Object.entries(bal).map(([id, v]) => ({ id, n: Math.floor(v * unit), rest: v * unit - Math.floor(v * unit) }))
+  // lo que se perdió al redondear hacia abajo vuelve a quienes más perdieron
+  const missing = -xs.reduce((a, x) => a + x.n, 0)
+  for (const x of [...xs].sort((a, b) => b.rest - a.rest).slice(0, Math.max(0, missing))) x.n++
+
+  const out: Transfer[] = []
+  for (;;) {
+    const owes = xs.filter((x) => x.n < 0).sort((a, b) => a.n - b.n)
+    const gets = xs.filter((x) => x.n > 0).sort((a, b) => b.n - a.n)
+    if (!owes.length || !gets.length) return out
+    const exact = owes.find((o) => gets.some((g) => g.n === -o.n))
+    const from = exact ?? owes[0]
+    const to = exact ? gets.find((g) => g.n === -exact.n)! : gets[0]
+    const n = Math.min(-from.n, to.n)
+    from.n += n
+    to.n -= n
+    out.push({ from: from.id, to: to.id, amount: n / unit })
+  }
+}
+
+/** Gasto que entra en las cuentas: ya pagado y se sabe quién pagó. */
+export const isCounted = (e: Expense) => !e.planned && !!e.paidBy && e.amount > 0
+
+/** Cierra el paseo (si alguien ya lo cerró, queda ese cierre). */
+export function closeTrip(t: Trip, by: string, at: string): Trip {
+  t.closed ??= { at, by, who: payers(t) }
+  return t
+}
+
+/** Propuesta de pagos, cada moneda por su lado (la del viaje primero). */
+export function settlement(t: Trip): { currency: string; transfers: Transfer[] }[] {
+  const who = t.closed?.who ?? payers(t)
+  const currencies = [...new Set(t.expenses.filter(isCounted).map((e) => e.currency))]
+  currencies.sort((a, b) => Number(b === t.currency) - Number(a === t.currency) || a.localeCompare(b))
+  return currencies.map((currency) => ({ currency, transfers: settle(balances(t.expenses, currency, who), currency) }))
 }
 
 export type DayItem = { kind: 'stop'; s: Stop; i: number } | { kind: 'block'; b: Block }

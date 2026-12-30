@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { CAT_LABEL, EXPENSE_CATS, type Expense, type Guest, type Trip } from '../../types'
 import { updateTrip, useStore } from '../../lib/store'
-import { balances, expensesByDay, fmtDay, fmtMoney, inExpenses, iso, linkGuest, payers, totalsByCat, totalsByCurrency, uid } from '../../lib/trip'
+import { balances, closeTrip, expensesByDay, fmtDay, fmtMoney, inExpenses, isCounted, iso, linkGuest, payers, settlement, totalsByCat, totalsByCurrency, uid } from '../../lib/trip'
 import { Button, Card, Empty, Field, inputClass, Sheet } from '../../components/ui'
 
 /** Nombre de un miembro o de una persona agregada a mano. */
@@ -97,7 +97,7 @@ function GuestSheet({ trip, guest, onClose }: { trip: Trip; guest: Guest; onClos
           variant="danger"
           className="w-full disabled:opacity-50"
           disabled={used}
-          onClick={() => done((t) => (inExpenses(t, guest.id) ? t : ((t.guests = t.guests?.filter((g) => g.id !== guest.id)), t)))}
+          onClick={() => done((t) => (t.closed || inExpenses(t, guest.id) ? t : ((t.guests = t.guests?.filter((g) => g.id !== guest.id)), t)))}
         >
           Quitar
         </Button>
@@ -256,9 +256,83 @@ function ExpenseForm({ trip, initial, onClose }: { trip: Trip; initial?: Expense
   )
 }
 
+/** Cerrar el paseo y, ya cerrado, la propuesta de quién le paga a quién. */
+function ClosingCard({ trip }: { trip: Trip }) {
+  const me = useStore((s) => s.session!.username)
+  const nameOf = useNames(trip)
+  const left = trip.expenses.filter((e) => !isCounted(e)).length
+  const leftText = left === 1 ? '1 gasto estimado o sin quién pagó no entra' : `${left} gastos estimados o sin quién pagó no entran`
+
+  if (!trip.closed) {
+    const any = trip.expenses.some(isCounted)
+    const close = () =>
+      confirm(`¿Cerrar el paseo? No se podrán agregar ni cambiar gastos hasta reabrirlo.${left ? `\n\nOjo: ${leftText} en las cuentas.` : ''}`) &&
+      updateTrip(trip.id, (t) => closeTrip(t, me, iso(new Date())))
+    return (
+      <Card>
+        <h2 className="mb-1 font-semibold">¿Ya se acabó el paseo?</h2>
+        <p className="mb-3 text-xs text-slate-500">
+          {any ? 'Al cerrarlo, los gastos quedan quietos y sale una propuesta de quién le paga a quién.' : 'Para cerrarlo, primero anota al menos un gasto ya pagado.'}
+        </p>
+        <Button className="w-full" disabled={!any} onClick={close}>
+          🏁 Cerrar paseo
+        </Button>
+      </Card>
+    )
+  }
+
+  const { at, by } = trip.closed
+  const groups = settlement(trip)
+  const pending = groups.filter((g) => g.transfers.length)
+  return (
+    <Card>
+      <h2 className="font-semibold">🏁 Paseo cerrado</h2>
+      <p className="mb-3 text-xs text-slate-500">
+        {fmtDay(at)}
+        {by ? ` · lo cerró ${nameOf(by)}` : ''}
+      </p>
+      {pending.length === 0 ? (
+        <p className="text-sm">Todos están a paz y salvo: nadie le debe a nadie.</p>
+      ) : (
+        <>
+          <h3 className="text-sm font-semibold">Quién le paga a quién</h3>
+          {pending.map(({ currency, transfers }) => (
+            <div key={currency} className="mt-2">
+              {groups.length > 1 && <div className="text-xs font-semibold text-slate-500">En {currency}</div>}
+              <ul className="divide-y divide-line">
+                {transfers.map((p) => (
+                  <li key={`${p.from}>${p.to}`} className="flex items-center gap-3 py-2 text-sm">
+                    <span className="min-w-0 flex-1 break-words">
+                      <b>{nameOf(p.from)}</b> le paga a <b>{nameOf(p.to)}</b>
+                    </span>
+                    <span className="font-semibold tabular-nums">{fmtMoney(p.amount, currency)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </>
+      )}
+      {left > 0 && <p className="mt-2 text-xs text-slate-500">{leftText} en las cuentas.</p>}
+      <Button
+        size="sm"
+        variant="soft"
+        className="mt-3"
+        onClick={() =>
+          confirm('¿Reabrir el paseo? Se podrán cambiar los gastos y la propuesta se calcula otra vez al cerrarlo.') &&
+          updateTrip(trip.id, (t) => (delete t.closed, t))
+        }
+      >
+        Reabrir paseo
+      </Button>
+    </Card>
+  )
+}
+
 export default function Budget({ trip }: { trip: Trip }) {
   const nameOf = useNames(trip)
-  const pals = payers(trip)
+  const closed = !!trip.closed
+  const pals = trip.closed?.who ?? payers(trip)
   const [adding, setAdding] = useState(false)
   const [guest, setGuest] = useState<Guest | null>(null)
   const [form, setForm] = useState<Expense | 'new' | null>(null)
@@ -274,6 +348,7 @@ export default function Budget({ trip }: { trip: Trip }) {
 
   return (
     <div className="space-y-4">
+      {closed && <ClosingCard trip={trip} />}
       <Card>
         <div className="text-sm text-slate-500">Total en {trip.currency}</div>
         <div className="text-3xl font-bold">{fmtMoney(used, trip.currency)}</div>
@@ -323,7 +398,7 @@ export default function Budget({ trip }: { trip: Trip }) {
         <p className="mb-2 text-xs text-slate-500">Lo ya pagado en {trip.currency}, cada gasto en partes iguales entre quienes lo comparten.</p>
         {[...pals, ...Object.keys(bal).filter((m) => !pals.includes(m) && Math.abs(bal[m]) > 0.5)].map((m) => (
           <div key={m} className="flex justify-between py-1 text-sm">
-            {trip.guests?.some((g) => g.id === m) ? (
+            {!closed && trip.guests?.some((g) => g.id === m) ? (
               <button className="text-left" onClick={() => setGuest(trip.guests!.find((g) => g.id === m)!)}>
                 {nameOf(m)} <span className="text-xs font-semibold text-accent">sin cuenta · editar</span>
               </button>
@@ -335,7 +410,7 @@ export default function Budget({ trip }: { trip: Trip }) {
             </span>
           </div>
         ))}
-        {adding ? (
+        {closed ? null : adding ? (
           <AddGuest trip={trip} onClose={() => setAdding(false)} />
         ) : (
           <Button size="sm" variant="soft" className="mt-2" onClick={() => setAdding(true)}>
@@ -344,11 +419,17 @@ export default function Budget({ trip }: { trip: Trip }) {
         )}
       </Card>
 
+      {!closed && <ClosingCard trip={trip} />}
+
       <div className="flex items-center">
         <h2 className="flex-1 font-semibold">Gastos ({trip.expenses.length})</h2>
-        <Button size="sm" onClick={() => setForm('new')}>
-          + Gasto
-        </Button>
+        {closed ? (
+          <span className="text-xs text-slate-500">🔒 Reabre el paseo para cambiarlos</span>
+        ) : (
+          <Button size="sm" onClick={() => setForm('new')}>
+            + Gasto
+          </Button>
+        )}
       </div>
       {groups.length === 0 ? (
         <Empty icon="💸">Anota lo que vas gastando o lo que piensas gastar (estimados).</Empty>
@@ -371,7 +452,7 @@ export default function Budget({ trip }: { trip: Trip }) {
                 <ul className="divide-y divide-line overflow-hidden rounded-2xl bg-panel">
                   {items.map((e) => (
                     <li key={e.id}>
-                      <button className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-slate-50" onClick={() => setForm(e)}>
+                      <button className="flex w-full items-center gap-3 px-4 py-3 text-left enabled:active:bg-slate-50" disabled={closed} onClick={() => setForm(e)}>
                         <span className="text-lg">{CAT_LABEL[e.cat].split(' ')[0]}</span>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate font-medium">{e.desc}</span>

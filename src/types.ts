@@ -168,6 +168,16 @@ export interface Guest {
   name: string
 }
 
+/** Cierre del paseo: los gastos quedan quietos y se propone quién le paga a quién. */
+export interface Closing {
+  /** AAAA-MM-DD */
+  at: string
+  /** usuario que lo cerró */
+  by?: string
+  /** quiénes compartían gastos al cerrar: quien se una después no cambia las cuentas */
+  who: string[]
+}
+
 export interface CheckItem {
   id: string
   text: string
@@ -202,6 +212,8 @@ export interface Trip {
   expenses: Expense[]
   /** Personas sin cuenta que comparten gastos */
   guests?: Guest[]
+  /** Paseo cerrado: no se tocan los gastos hasta reabrirlo */
+  closed?: Closing
   reservations: Reservation[]
   checklist: CheckItem[]
   owner: string
