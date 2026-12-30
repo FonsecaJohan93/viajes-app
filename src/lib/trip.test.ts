@@ -404,4 +404,14 @@ test('expensesByDay: agrupa por fecha, lo más reciente primero y sin fecha al f
     [['2026-12-29', ['c']], ['2026-12-28', ['a', 'd']], [undefined, ['b']]],
   )
   assert.deepEqual(expensesByDay([]), [])
+  // ascendente: solo cambia el orden de los días; "sin fecha" sigue al final y adentro queda igual
+  const up = expensesByDay([e('a', '2026-12-28'), e('b'), e('c', '2026-12-29'), e('d', '2026-12-28')], true)
+  assert.deepEqual(
+    up.map((x) => [x.date, x.items.map((i) => i.id)]),
+    [
+      ['2026-12-28', ['a', 'd']],
+      ['2026-12-29', ['c']],
+      [undefined, ['b']],
+    ],
+  )
 })

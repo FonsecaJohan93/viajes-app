@@ -329,6 +329,16 @@ function ClosingCard({ trip }: { trip: Trip }) {
   )
 }
 
+/** Orden de los días en la lista de gastos: se recuerda en este teléfono, no se comparte. */
+const ORDER_KEY = 'rumbo:gastos-asc'
+const readAsc = () => {
+  try {
+    return localStorage.getItem(ORDER_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
 export default function Budget({ trip }: { trip: Trip }) {
   const nameOf = useNames(trip)
   const closed = !!trip.closed
@@ -343,7 +353,16 @@ export default function Budget({ trip }: { trip: Trip }) {
   const cats = totalsByCat(trip.expenses, trip.currency)
   const maxCat = Math.max(1, ...Object.values(cats))
   const bal = balances(trip.expenses, trip.currency, pals)
-  const groups = expensesByDay(trip.expenses)
+  const [asc, setAsc] = useState(readAsc)
+  const flip = () => {
+    setAsc(!asc)
+    try {
+      localStorage.setItem(ORDER_KEY, asc ? '0' : '1')
+    } catch {
+      /* sin espacio o modo privado */
+    }
+  }
+  const groups = expensesByDay(trip.expenses, asc)
   const today = iso(new Date())
 
   return (
@@ -421,8 +440,20 @@ export default function Budget({ trip }: { trip: Trip }) {
 
       {!closed && <ClosingCard trip={trip} />}
 
-      <div className="flex items-center">
+      <div className="flex items-center gap-2">
         <h2 className="flex-1 font-semibold">Gastos ({trip.expenses.length})</h2>
+        {groups.filter((g) => g.date).length > 1 && (
+          <button
+            onClick={flip}
+            aria-label={asc ? 'Ordenar: día más reciente primero' : 'Ordenar: día más antiguo primero'}
+            title={asc ? 'Más antiguo primero' : 'Más reciente primero'}
+            className="rounded-full p-2 text-accent active:bg-black/5"
+          >
+            <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d={asc ? 'M5 16V4M2 7l3-3 3 3M11 5h3M11 10h5M11 15h7' : 'M5 4v12M2 13l3 3 3-3M11 5h7M11 10h5M11 15h3'} />
+            </svg>
+          </button>
+        )}
         {closed ? (
           <span className="text-xs text-slate-500">🔒 Reabre el paseo para cambiarlos</span>
         ) : (
