@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { CAT_LABEL, EXPENSE_CATS, type Expense, type Guest, type Trip } from '../../types'
 import { updateTrip, useStore } from '../../lib/store'
-import { balances, closeTrip, expensesByDay, fmtDay, fmtMoney, inExpenses, isCounted, iso, linkGuest, payers, settlement, totalsByCat, totalsByCurrency, uid } from '../../lib/trip'
+import { balances, closeTrip, expensesByDay, fmtDay, fmtMoney, inExpenses, isCounted, iso, linkGuest, paidBy, payers, settlement, totalsByCat, totalsByCurrency, uid } from '../../lib/trip'
 import { Button, Card, Empty, Field, inputClass, Sheet } from '../../components/ui'
 
 /** Nombre de un miembro o de una persona agregada a mano. */
@@ -353,6 +353,15 @@ export default function Budget({ trip }: { trip: Trip }) {
   const cats = totalsByCat(trip.expenses, trip.currency)
   const maxCat = Math.max(1, ...Object.values(cats))
   const bal = balances(trip.expenses, trip.currency, pals)
+  const paid = paidBy(trip.expenses)
+  // lo que pagó en cada moneda, la del viaje primero
+  const paidText = (m: string) => {
+    const { [trip.currency]: own = 0, ...rest } = paid[m] ?? {}
+    const parts = Object.entries(rest).map(([c, n]) => fmtMoney(n, c))
+    return [...(own || !parts.length ? [fmtMoney(own, trip.currency)] : []), ...parts].join(' + ')
+  }
+  // quien ya no está en el viaje sale si pagó algo o quedó debiendo
+  const gone = [...new Set([...Object.keys(paid), ...Object.keys(bal).filter((m) => Math.abs(bal[m]) > 0.5)])].filter((m) => !pals.includes(m))
   const [asc, setAsc] = useState(readAsc)
   const flip = () => {
     setAsc(!asc)
@@ -415,16 +424,19 @@ export default function Budget({ trip }: { trip: Trip }) {
       <Card>
         <h2 className="mb-1 font-semibold">Cuentas claras</h2>
         <p className="mb-2 text-xs text-slate-500">Lo ya pagado en {trip.currency}, cada gasto en partes iguales entre quienes lo comparten.</p>
-        {[...pals, ...Object.keys(bal).filter((m) => !pals.includes(m) && Math.abs(bal[m]) > 0.5)].map((m) => (
-          <div key={m} className="flex justify-between py-1 text-sm">
-            {!closed && trip.guests?.some((g) => g.id === m) ? (
-              <button className="text-left" onClick={() => setGuest(trip.guests!.find((g) => g.id === m)!)}>
-                {nameOf(m)} <span className="text-xs font-semibold text-accent">sin cuenta · editar</span>
-              </button>
-            ) : (
-              <span>{nameOf(m)}</span>
-            )}
-            <span className={`font-semibold tabular-nums ${bal[m] > 0.5 ? 'text-emerald-700' : bal[m] < -0.5 ? 'text-red-700' : 'text-slate-500'}`}>
+        {[...pals, ...gone].map((m) => (
+          <div key={m} className="flex items-start justify-between gap-3 py-1.5 text-sm">
+            <div className="min-w-0">
+              {!closed && trip.guests?.some((g) => g.id === m) ? (
+                <button className="text-left" onClick={() => setGuest(trip.guests!.find((g) => g.id === m)!)}>
+                  {nameOf(m)} <span className="text-xs font-semibold text-accent">sin cuenta · editar</span>
+                </button>
+              ) : (
+                <span>{nameOf(m)}</span>
+              )}
+              <div className="text-xs text-slate-500 tabular-nums">Pagó en total {paidText(m)}</div>
+            </div>
+            <span className={`shrink-0 text-right font-semibold tabular-nums ${bal[m] > 0.5 ? 'text-emerald-700' : bal[m] < -0.5 ? 'text-red-700' : 'text-slate-500'}`}>
               {bal[m] > 0.5 ? `le deben ${fmtMoney(bal[m], trip.currency)}` : bal[m] < -0.5 ? `debe ${fmtMoney(-bal[m], trip.currency)}` : 'a paz y salvo'}
             </span>
           </div>

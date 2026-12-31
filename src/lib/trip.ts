@@ -167,6 +167,17 @@ export function settle(bal: Record<string, number>, currency: string): Transfer[
 /** Gasto que entra en las cuentas: ya pagado y se sabe quién pagó. */
 export const isCounted = (e: Expense) => !e.planned && !!e.paidBy && e.amount > 0
 
+/** Todo lo que ha pagado cada persona, por moneda (sin estimados). */
+export function paidBy(ex: Expense[]): Record<string, Record<string, number>> {
+  const out: Record<string, Record<string, number>> = {}
+  for (const e of ex) {
+    if (!isCounted(e)) continue
+    const p = (out[e.paidBy!] ??= {})
+    p[e.currency] = (p[e.currency] ?? 0) + e.amount
+  }
+  return out
+}
+
 /** Cierra el paseo (si alguien ya lo cerró, queda ese cierre). */
 export function closeTrip(t: Trip, by: string, at: string): Trip {
   t.closed ??= { at, by, who: payers(t) }

@@ -14,6 +14,7 @@ import {
   findItem,
   itemId,
   linkGuest,
+  paidBy,
   payers,
   moveDay,
   moveItem,
@@ -289,6 +290,12 @@ test('settle: pocos pagos, primero los que se cancelan exacto y sin que sobre na
     assert.equal(p.length, 2)
     assert.ok(Math.abs(p.reduce((s, x) => s + x.amount, 0) - total) < 1e-9)
   }
+})
+
+test('paidBy: total pagado por persona y moneda, sin estimados', () => {
+  const g = { id: '1', desc: 'x', currency: 'COP', cat: 'comida' as const, amount: 60 }
+  const ex = [{ ...g, paidBy: 'a' }, { ...g, amount: 40, paidBy: 'a', split: ['b'] }, { ...g, currency: 'USD', amount: 5, paidBy: 'a' }, { ...g, paidBy: 'b', planned: true }, g]
+  assert.deepEqual(paidBy(ex), { a: { COP: 100, USD: 5 } })
 })
 
 test('cerrar el paseo: propuesta por moneda, y quien se une después no cambia las cuentas', () => {
